@@ -62,7 +62,7 @@ function admit(id: string, priority: boolean): boolean {
 
 const paletteLoader = new THREE.TextureLoader();
 const paletteCache = new Map<string, Promise<THREE.Texture>>();
-const WEDDING_TEXTURE_VERSION = 'studio-5';
+const WEDDING_TEXTURE_VERSION = 'studio-9';
 
 function loadPalette(url: string) {
   let texture = paletteCache.get(url);
@@ -153,10 +153,10 @@ function fitBodyUnderDress(
       return true;
     }
 
-    // Bride Ao Dai (01 f11, 02 f07, 09 f08): hide clothed torso, sleeves & legs (replaced by welded photo-baked silk raglan sleeves & trousers); keep head, neck & hands.
+    // Bride Ao Dai (01 f11, 02 f11, 09 f08): hide ALL clothed torso/neck/collar/sleeve/leg vertices on *_body (keep ONLY hands & fingers!);
+    // neck skin comes seamlessly from *_head, preventing any old jacket/blazer/T-shirt collar spike behind the Mandarin collar!
     if (look.body === 'f' && look.cut === 'ao-dai') {
-      if (/Head|Neck|Hand|Finger/.test(bone)) return false;
-      if (bone === 'Bip01_Spine2' && height > 0.62 && Math.abs(x) < 0.085) return false;
+      if (/Hand|Finger/.test(bone)) return false;
       return true;
     }
 
@@ -164,7 +164,7 @@ function fitBodyUnderDress(
     // Keep REAL studio anatomical bare shoulders, arms, wrists, hands & upper collarbone above dress neckline; hide camisole bust, denim shorts & boots.
     if (look.baseId === 'female_party_01' || look.baseId === 'female_adult_03') {
       if (/Clavicle|Arm|Forearm|Hand|Finger|Head|Neck/.test(bone)) return false;
-      const minSpine2H = look.reference === '06' ? 0.525 : look.reference === '04' ? 0.562 : 0.542;
+      const minSpine2H = look.reference === '03' ? 0.515 : look.reference === '06' ? 0.532 : look.reference === '04' ? 0.568 : 0.548;
       if (bone === 'Bip01_Spine2' && height >= minSpine2H) return false;
       return true;
     }
@@ -198,7 +198,7 @@ const FACE_PROPORTIONS: Record<string, readonly [number, number, number, number]
   '10': [.97, .91, .97, .95],
 };
 
-function fitHead(geometry: THREE.BufferGeometry, look: WeddingWardrobePerson) {
+function fitHead(geometry: THREE.BufferGeometry, skeleton: THREE.Skeleton | null, look: WeddingWardrobePerson) {
   const position = geometry.getAttribute('position');
   const proportions = FACE_PROPORTIONS[look.reference];
   if (!position?.normalized || !proportions) return null;
@@ -217,7 +217,76 @@ function fitHead(geometry: THREE.BufferGeometry, look: WeddingWardrobePerson) {
   // Preserve original Rocketbox artist vertex normals (NEVER call computeVertexNormals on un-welded eye/nostril seams!)
   const fitted = geometry.clone();
   fitted.setAttribute('position', new THREE.BufferAttribute(values, 3));
+
+  // For female Áo Dài (01, 02, 09): trim lower Spine2 chest/back-trap flaps strictly below the closed Mandarin collar (rawZ < 0.695 -> idleY < 1.475m)
+  // while leaving visible neck above 1.475m, face & hair 100% untouched!
+  if (look.cut === 'ao-dai' && look.body === 'f' && fitted.index && skeleton) {
+    const si = fitted.getAttribute('skinIndex');
+    if (si) {
+      const isUnderCollar = (vi: number): boolean => {
+        const bn = skeleton.bones[si.getX(vi)]?.name ?? '';
+        return bn === 'Bip01_Spine2' && position.getZ(vi) < 0.698;
+      };
+      const kept: number[] = [];
+      const idx = fitted.index;
+      for (let i = 0; i < idx.count; i += 3) {
+        const a = idx.getX(i);
+        const b = idx.getX(i + 1);
+        const c = idx.getX(i + 2);
+        if (isUnderCollar(a) && isUnderCollar(b) && isUnderCollar(c)) continue;
+        kept.push(a, b, c);
+      }
+      if (kept.length !== idx.count) fitted.setIndex(kept);
+    }
+  }
   return fitted;
+}
+
+/** Sample exact bare shoulder/neck skin RGB directly from loaded cloth & head textures so collarbone bridge blends seamlessly. */
+function sampleNeckSkinColor(skinTex: THREE.Texture | null, clothTex: THREE.Texture | null): THREE.Color {
+  const fallback = new THREE.Color('#e2b89b');
+  if (typeof document === 'undefined') return fallback;
+  const samplePatch = (
+    tex: THREE.Texture | null,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+  ): [number, number, number] | null => {
+    const img = tex?.image as (HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined);
+    if (!img) return null;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, 64, 64);
+      const d = ctx.getImageData(sx, sy, sw, sh).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] > 90 && d[i] > d[i + 2] + 10) {
+          r += d[i]; g += d[i + 1]; b += d[i + 2]; n++;
+        }
+      }
+      return n > 6 ? [r / n / 255, g / n / 255, b / n / 255] : null;
+    } catch {
+      return null;
+    }
+  };
+  // female_party_01 bare shoulder/arm skin sits at xx 0.12..0.31, yy 0.53..0.67 on cloth atlas (64x64: x 8..20, y 34..43)
+  const shoulder = samplePatch(clothTex, 8, 34, 12, 9);
+  const neck = samplePatch(skinTex, 26, 22, 12, 8);
+  if (shoulder && neck) {
+    return new THREE.Color().setRGB(
+      shoulder[0] * 0.78 + neck[0] * 0.22,
+      shoulder[1] * 0.78 + neck[1] * 0.22,
+      shoulder[2] * 0.78 + neck[2] * 0.22,
+      THREE.SRGBColorSpace,
+    );
+  }
+  const single = shoulder ?? neck;
+  return single ? new THREE.Color().setRGB(single[0], single[1], single[2], THREE.SRGBColorSpace) : fallback;
 }
 
 /** Grafts real studio-modeled Rocketbox head + hair meshes from `headScene` onto `bodyScene`'s identical 80-bone skeleton. */
@@ -245,26 +314,23 @@ function graftRocketboxHead(bodyScene: THREE.Group, headScene: THREE.Group): THR
   });
   if (!meshParent || !fallbackHeadBone) return createdSkeletons;
 
-  // For female_party_01 bare-shoulder base: preserve ONLY its real bare collarbone/trapezius bridge triangles
-  // (Bip01_Spine2/Neck/Clavicle, z < 0.72, neck UV v in 0.18..0.49) and remove its original blonde head/hair!
-  const preservedCollarMeshes: THREE.SkinnedMesh[] = [];
+  // For female_party_01 bare-shoulder base: preserve ALL real bare collarbone/trapezius bridge triangles
+  // (Bip01_Spine2/Neck/Clavicle, z in 0.50..0.745) and mark them as pure skin bridge (no hair UV lookup!).
   for (const old of toRemove) {
     const sm = old as THREE.SkinnedMesh;
     const isOldHead = sm.isSkinnedMesh && !Array.isArray(sm.material) && sm.material.name.endsWith('_head');
     if (isOldHead && sm.geometry.index) {
       const pos = sm.geometry.getAttribute('position');
-      const uv = sm.geometry.getAttribute('uv');
       const si = sm.geometry.getAttribute('skinIndex');
       const skel = sm.skeleton;
-      if (pos?.normalized && uv && si && skel) {
+      if (pos?.normalized && si && skel) {
         const isCollarVert = (vIdx: number): boolean => {
           const bn = skel.bones[si.getX(vIdx)]?.name ?? '';
           if (bn !== 'Bip01_Spine2' && bn !== 'Bip01_Neck' && bn !== 'Bip01_L_Clavicle' && bn !== 'Bip01_R_Clavicle') {
             return false;
           }
           const z = pos.getZ(vIdx);
-          const v = uv.getY(vIdx);
-          return z >= 0.54 && z <= 0.725 && v >= 0.18 && v <= 0.49;
+          return z >= 0.50 && z <= 0.745;
         };
         const kept: number[] = [];
         const idx = sm.geometry.index;
@@ -283,7 +349,7 @@ function graftRocketboxHead(bodyScene: THREE.Group, headScene: THREE.Group): THR
           }
           bridgeGeo.setIndex(kept);
           sm.geometry = bridgeGeo;
-          preservedCollarMeshes.push(sm);
+          sm.userData.collarSkinBridge = true;
           continue;
         }
       }
@@ -293,23 +359,12 @@ function graftRocketboxHead(bodyScene: THREE.Group, headScene: THREE.Group): THR
 
   const headClone = cloneSkinned(headScene) as THREE.Group;
   const headMeshes: THREE.SkinnedMesh[] = [];
-  let graftedHeadMaterial: THREE.Material | null = null;
   headClone.traverse((node) => {
     const sm = node as THREE.SkinnedMesh;
     if (sm.isSkinnedMesh && !Array.isArray(sm.material) && /(_head|_opacity)$/.test(sm.material.name)) {
       headMeshes.push(sm);
-      if (sm.material.name.endsWith('_head') && !graftedHeadMaterial) {
-        graftedHeadMaterial = sm.material;
-      }
     }
   });
-
-  // Share the grafted head's skin material on the preserved collarbone bridge so neck & collarbone match 100% seamlessly!
-  if (graftedHeadMaterial) {
-    for (const cm of preservedCollarMeshes) {
-      cm.material = graftedHeadMaterial;
-    }
-  }
 
   const targetParent = meshParent as THREE.Object3D;
   const fallbackBone = fallbackHeadBone as THREE.Bone;
@@ -437,6 +492,22 @@ export function RealPerson({
     }
     const obj = cloneSkinned(rig.scene) as THREE.Group;
     const graftedSkeletons = rig.headScene ? graftRocketboxHead(obj, rig.headScene) : [];
+    const collarBridgeMat = rig.headScene
+      ? new THREE.MeshPhysicalMaterial({
+        name: 'collar_skin_bridge',
+        color: sampleNeckSkinColor(rig.skin, rig.cloth),
+        normalMap: detailNormal('micro'),
+        normalScale: new THREE.Vector2(0.05, 0.05),
+        roughness: 0.60,
+        metalness: 0,
+        sheen: 0.24,
+        sheenColor: new THREE.Color('#ffcab8'),
+        sheenRoughness: 0.60,
+        envMapIntensity: 0.48,
+        side: THREE.DoubleSide,
+      })
+      : null;
+    if (collarBridgeMat) materials.add(collarBridgeMat);
     const microNorm = detailNormal('micro');
     const fabricNorm = detailNormal('fabric');
     const fabricRough = detailRoughness('fabric');
@@ -467,11 +538,15 @@ export function RealPerson({
         }
         return;
       }
+      if (m.userData.collarSkinBridge && collarBridgeMat) {
+        m.material = collarBridgeMat;
+        return;
+      }
       if (wardrobe && !Array.isArray(m.material) && m.material.name.endsWith('_body')) {
         m.geometry = fitBodyUnderDress(m.geometry, m.skeleton, wardrobe);
       }
       if (wardrobe && !Array.isArray(m.material) && /_(head|opacity)$/.test(m.material.name)) {
-        const geometry = fitHead(m.geometry, wardrobe);
+        const geometry = fitHead(m.geometry, m.skeleton, wardrobe);
         if (geometry) {
           m.geometry = geometry;
           geometries.add(geometry);
@@ -518,8 +593,8 @@ export function RealPerson({
         const isVelvetSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'velvet');
         const isLinenSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'linen');
         const isTuxSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'silk');
-        // Soft deep jet-espresso matte shading on hair opacity cards (eliminates grey sheen strips on female_adult_08!)
-        const matColor = isOpacity && wardrobe?.body === 'f' && ['female_adult_07', 'female_adult_08', 'female_adult_05'].includes(wardrobe.headId ?? wardrobe.baseId)
+        // Soft deep jet-espresso matte shading on hair opacity cards across all brides (eliminates grey sheen strips!)
+        const matColor = isOpacity && wardrobe?.body === 'f'
           ? new THREE.Color('#191412')
           : sm.color;
 

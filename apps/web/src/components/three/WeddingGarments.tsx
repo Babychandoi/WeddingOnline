@@ -6,7 +6,7 @@ import type { WeddingWardrobePerson } from '@dco/shared';
 import * as THREE from 'three';
 import { detailNormal } from './pbr';
 
-const WEDDING_GARMENT_VERSION = 'studio-5';
+const WEDDING_GARMENT_VERSION = 'studio-9';
 
 const SKIRT_CUTS = {
   ball: { hem: 0.56, flare: 1.42, train: 0.30 },
@@ -168,17 +168,21 @@ function pushSkinWeight(
   pushTop4Weights(skinIndices, skinWeights, pair);
 }
 
-function sampleFemaleCrossSection(y: number, rxBoost = 0, rzBoost = 0): [number, number, number] {
-  const pts: Array<[number, number, number, number]> = [
-    [1.495, -0.042, 0.060, 0.059], // mandarin collar top
-    [1.460, -0.042, 0.068, 0.065], // collar base
-    [1.410, -0.036, 0.156, 0.095], // raglan shoulder yoke
-    [1.350, -0.012, 0.154, 0.118], // upper chest (encloses female_adult_11 cleanly)
-    [1.270, -0.006, 0.156, 0.126], // full bust
-    [1.190, -0.012, 0.135, 0.106], // underbust taper
-    [1.120, -0.012, 0.123, 0.097], // natural pinched waist
-    [1.030, -0.014, 0.148, 0.115], // high hip
-    [0.930, -0.018, 0.164, 0.128], // full hip
+function sampleFemaleCrossSection(y: number, rxBoost = 0, rzBoost = 0): [number, number, number, number] {
+  // Measured directly from Rocketbox idle frame 0 (anim_f.glb) so Áo Dài & bare-shoulder gowns align to 1mm!
+  // Tuple: [y, xc, zc, rx, rz]
+  const pts: Array<[number, number, number, number, number]> = [
+    [1.498, -0.011, -0.048, 0.064, 0.066], // mandarin collar top (clears back of neck cleanly)
+    [1.464, -0.012, -0.048, 0.076, 0.072], // collar base (encloses f011_head back-neck corner [-0.080,-0.094])
+    [1.425, -0.014, -0.046, 0.132, 0.084], // smooth raglan upper shoulder slope (no overhanging shelf)
+    [1.385, -0.014, -0.042, 0.160, 0.096], // raglan shoulder yoke (blends co-planar into sleek deltoid sleeve)
+    [1.350, -0.014, -0.030, 0.156, 0.108], // upper chest
+    [1.310, -0.015, -0.018, 0.154, 0.118], // high bust
+    [1.270, -0.016, -0.010, 0.156, 0.126], // full bust
+    [1.195, -0.016, -0.009, 0.135, 0.108], // underbust taper
+    [1.120, -0.017, -0.008, 0.125, 0.104], // natural pinched waist
+    [1.030, -0.014, -0.010, 0.148, 0.118], // high hip
+    [0.930, -0.003, -0.022, 0.172, 0.132], // full hip
   ];
   const clampedY = THREE.MathUtils.clamp(y, pts[pts.length - 1][0], pts[0][0]);
   for (let i = 0; i < pts.length - 1; i++) {
@@ -189,13 +193,14 @@ function sampleFemaleCrossSection(y: number, rxBoost = 0, rzBoost = 0): [number,
       const st = t * t * (3 - 2 * t);
       return [
         THREE.MathUtils.lerp(a[1], b[1], st),
-        THREE.MathUtils.lerp(a[2], b[2], st) + rxBoost,
-        THREE.MathUtils.lerp(a[3], b[3], st) + rzBoost,
+        THREE.MathUtils.lerp(a[2], b[2], st),
+        THREE.MathUtils.lerp(a[3], b[3], st) + rxBoost,
+        THREE.MathUtils.lerp(a[4], b[4], st) + rzBoost,
       ];
     }
   }
   const last = pts[pts.length - 1];
-  return [last[1], last[2] + rxBoost, last[3] + rzBoost];
+  return [last[1], last[2], last[3] + rxBoost, last[4] + rzBoost];
 }
 
 function sampleMaleCrossSection(y: number): [number, number, number] {
@@ -235,13 +240,24 @@ function smoothstepNum(lo: number, hi: number, v: number): number {
 /** Build continuous 1-piece skinned Áo Dài (bodice + flowing front/back tà panels) mapped to left/right halves of garment atlas. */
 function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, back = false): THREE.BufferGeometry {
   const isMale = look.body === 'm';
-  const yTop = isMale ? 1.545 : 1.495;
+  const yTop = isMale ? 1.545 : 1.498;
   const ySplit = isMale ? 0.880 : 0.900;
   const yBot = isMale ? 0.455 : 0.145;
   const [pleats, amplitude] = DRAPE[look.reference];
 
-  const rows = 44;
-  const cols = 34;
+  // Dense collar & shoulder yoke rows on female Áo Dài so cổ trụ & raglan shoulder are ultra-smooth up close!
+  const rowYs: number[] = [];
+  if (isMale) {
+    const rows = 44;
+    for (let r = 0; r <= rows; r++) rowYs.push(THREE.MathUtils.lerp(yTop, yBot, r / rows));
+  } else {
+    const topYs = [1.498, 1.488, 1.476, 1.464, 1.450, 1.434, 1.416, 1.398, 1.380, 1.360];
+    rowYs.push(...topYs);
+    const bodyRows = 42;
+    for (let r = 1; r <= bodyRows; r++) rowYs.push(THREE.MathUtils.lerp(1.360, yBot, r / bodyRows));
+  }
+  const rows = rowYs.length - 1;
+  const cols = 36;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -249,10 +265,11 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
   const skinWeights: number[] = [];
 
   for (let r = 0; r <= rows; r++) {
-    const vNorm = r / rows;
-    const y = THREE.MathUtils.lerp(yTop, yBot, vNorm);
+    const y = rowYs[r];
+    const vNorm = THREE.MathUtils.clamp((yTop - y) / (yTop - yBot), 0, 1);
     const belowSplit = y < ySplit ? THREE.MathUtils.clamp((ySplit - y) / (ySplit - yBot), 0, 1) : 0;
 
+    let xc = 0;
     let zc = 0;
     let rx = 0.18;
     let rz = 0.14;
@@ -261,25 +278,32 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
       rx += belowSplit * 0.018;
       rz += belowSplit * 0.014;
     } else {
-      [zc, rx, rz] = sampleFemaleCrossSection(y, belowSplit * 0.026, belowSplit * 0.016);
+      [xc, zc, rx, rz] = sampleFemaleCrossSection(y, belowSplit * 0.026, belowSplit * 0.016);
     }
 
     const slitOpen = belowSplit > 0 ? 0.012 + (isMale ? 0.065 : 0.105) * Math.pow(belowSplit, 0.9) : 0;
+    // Soft anatomical superellipse shoulder fullness on female raglan yoke (y=1.34..1.44) so outer shoulder stays rounded into sleeve!
+    const yokeRound = !isMale ? smoothstepNum(1.33, 1.39, y) * (1 - smoothstepNum(1.425, 1.468, y)) : 0;
+    const superPow = THREE.MathUtils.lerp(1.0, 0.86, yokeRound);
 
     for (let c = 0; c <= cols; c++) {
       const u = c / cols;
       const baseCenter = back ? Math.PI : 0;
       const halfSpan = Math.PI / 2 - slitOpen;
       const angle = baseCenter + THREE.MathUtils.lerp(-halfSpan, halfSpan, u);
+      const rawSin = Math.sin(angle);
+      const rawCos = Math.cos(angle);
+      const sAng = Math.sign(rawSin) * Math.pow(Math.abs(rawSin), superPow);
+      const cAng = Math.sign(rawCos) * Math.pow(Math.abs(rawCos), superPow);
 
       const fold = belowSplit * amplitude * (Math.cos(angle * pleats + 0.6) + 0.35 * Math.sin(angle * (pleats + 3)));
       const bustBump = !isMale && !back
-        ? 0.014 * Math.exp(-Math.pow((y - 1.275) / 0.075, 2)) * Math.max(0, Math.cos(angle))
+        ? 0.014 * Math.exp(-Math.pow((y - 1.275) / 0.075, 2)) * Math.max(0, rawCos)
         : 0;
 
-      const x = Math.sin(angle) * (rx + fold * 0.45);
+      const x = xc + sAng * (rx + fold * 0.45);
       const fwdMargin = !back ? belowSplit * (isMale ? 0.044 : 0.028) : 0;
-      const z = zc + Math.cos(angle) * (rz + fold + bustBump) + fwdMargin;
+      const z = zc + cAng * (rz + fold + bustBump) + fwdMargin;
 
       positions.push(x, y, z);
       const uTex = (back ? 0.508 : 0.008) + u * 0.484;
@@ -301,6 +325,22 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  // Match front & back side-seam normals above ySplit (angle = ±π/2) so Mandarin collar & shoulder sides have ZERO shading crease!
+  const norm = geo.getAttribute('normal');
+  for (let r = 0; r <= rows; r++) {
+    if (rowYs[r] < ySplit) continue;
+    for (const c of [0, cols]) {
+      const vi = r * (cols + 1) + c;
+      const nx = norm.getX(vi);
+      const ny = norm.getY(vi);
+      const nz = norm.getZ(vi);
+      const sideSign = back ? (c === 0 ? 1 : -1) : (c === 0 ? -1 : 1);
+      const horiz = Math.hypot(nx, nz);
+      const len = Math.hypot(horiz, ny) || 1;
+      norm.setXYZ(vi, (sideSign * horiz) / len, ny / len, 0);
+    }
+  }
+  norm.needsUpdate = true;
   return geo;
 }
 
@@ -342,19 +382,41 @@ function buildRaglanSleevesGeometry(
     const pFore = bonePos(foreIdx);
     const pHand = bonePos(handIdx);
 
-    const pRoot = pClav.clone().lerp(pArm, isMale ? 0.34 : sheerLace ? 0.48 : 0.40);
-    pRoot.y -= isMale ? 0.032 : flutter ? 0.008 : 0.016;
-    pRoot.z -= 0.004;
+    const dirX = isLeft ? 1 : -1;
+    const femaleAoDai = !isMale && mode === 'aodai';
+    let curve: THREE.CatmullRomCurve3;
+    if (flutter) {
+      const pRoot = pClav.clone().lerp(pArm, 0.48);
+      pRoot.y -= 0.008;
+      pRoot.z -= 0.004;
+      const pDeltoid = pArm.clone();
+      pDeltoid.y -= 0.020;
+      const pFlutterEnd = pArm.clone().lerp(pFore, 0.48);
+      curve = new THREE.CatmullRomCurve3([pRoot, pDeltoid, pArm.clone().lerp(pFore, 0.22), pFlutterEnd]);
+    } else if (femaleAoDai) {
+      // Strictly descending anatomical raglan sleeve merging co-planar with the sloping shoulder yoke
+      // (ZERO shoulder-pad shelf and ZERO backward sausage bulge!)
+      const pRoot = pClav.clone().lerp(pArm, 0.44);
+      pRoot.y = pArm.y + 0.018;
+      pRoot.z = pArm.z + 0.008;
 
-    const pDeltoid = pArm.clone();
-    pDeltoid.y -= isMale ? 0.014 : 0.006;
+      const pDeltoid = pArm.clone().lerp(pFore, 0.05);
+      pDeltoid.x -= dirX * 0.012;
+      pDeltoid.z += 0.008;
 
-    const pWrist = pFore.clone().lerp(pHand, 0.94);
-    const pFlutterEnd = pArm.clone().lerp(pFore, 0.48);
+      const pMidUpper = pArm.clone().lerp(pFore, 0.48);
+      const pWrist = pFore.clone().lerp(pHand, 0.94);
+      curve = new THREE.CatmullRomCurve3([pRoot, pDeltoid, pMidUpper, pFore, pWrist]);
+    } else {
+      const pRoot = pClav.clone().lerp(pArm, isMale ? 0.34 : 0.48);
+      pRoot.y -= isMale ? 0.032 : 0.026;
+      pRoot.z += isMale ? -0.004 : 0.004;
 
-    const curve = flutter
-      ? new THREE.CatmullRomCurve3([pRoot, pDeltoid, pArm.clone().lerp(pFore, 0.22), pFlutterEnd])
-      : new THREE.CatmullRomCurve3([pRoot, pDeltoid, pFore, pWrist]);
+      const pDeltoid = pArm.clone();
+      pDeltoid.y -= isMale ? 0.014 : 0.016;
+      const pWrist = pFore.clone().lerp(pHand, 0.94);
+      curve = new THREE.CatmullRomCurve3([pRoot, pDeltoid, pFore, pWrist]);
+    }
 
     const upSeed = new THREE.Vector3(0, 0, 1);
     let prevT = curve.getTangent(0).normalize();
@@ -381,14 +443,20 @@ function buildRaglanSleevesGeometry(
           : t < 0.58
             ? THREE.MathUtils.lerp(0.060, 0.053, (t - 0.20) / 0.38)
             : THREE.MathUtils.lerp(0.053, 0.044, (t - 0.58) / 0.42);
+      } else if (femaleAoDai) {
+        // Tapered tailored silk sleeve: slim inside yoke (0.036) -> smooth deltoid (0.042) -> elbow (0.037) -> wrist (0.031)
+        rad = t < 0.14
+          ? THREE.MathUtils.lerp(0.036, 0.042, t / 0.14)
+          : t < 0.56
+            ? THREE.MathUtils.lerp(0.042, 0.037, (t - 0.14) / 0.42)
+            : THREE.MathUtils.lerp(0.037, 0.031, (t - 0.56) / 0.44);
       } else {
-        // Sheer Chantilly lace sits 4mm proud over real bare female_adult_11 arms so warm skin glows through without z-fighting
         const boost = sheerLace ? 0.0045 : 0;
-        rad = (t < 0.16
-          ? THREE.MathUtils.lerp(0.043, 0.047, t / 0.16)
+        rad = (t < 0.20
+          ? THREE.MathUtils.lerp(0.044, 0.044, t / 0.20)
           : t < 0.58
-            ? THREE.MathUtils.lerp(0.047, 0.040, (t - 0.16) / 0.42)
-            : THREE.MathUtils.lerp(0.040, 0.034, (t - 0.58) / 0.42)) + boost;
+            ? THREE.MathUtils.lerp(0.044, 0.038, (t - 0.20) / 0.38)
+            : THREE.MathUtils.lerp(0.038, 0.033, (t - 0.58) / 0.42)) + boost;
       }
 
       const pairs: Array<[number, number]> = [];
@@ -409,7 +477,8 @@ function buildRaglanSleevesGeometry(
         pairs.push([armIdx, aShare], [foreIdx, Math.max(0, 1 - aShare - hShare)], [handIdx, hShare]);
       }
 
-      const capSquash = isMale && !flutter ? THREE.MathUtils.lerp(0.46, 1.0, THREE.MathUtils.smoothstep(t, 0.0, 0.28)) : 1.0;
+      const capSquash = !flutter ? THREE.MathUtils.lerp(isMale ? 0.46 : femaleAoDai ? 0.60 : 0.52, 1.0, THREE.MathUtils.smoothstep(t, 0.0, 0.26)) : 1.0;
+      const backSquash = femaleAoDai ? THREE.MathUtils.lerp(0.76, 1.0, THREE.MathUtils.smoothstep(t, 0.0, 0.28)) : 1.0;
 
       for (let c = 0; c <= cols; c++) {
         const u = c / cols;
@@ -419,7 +488,8 @@ function buildRaglanSleevesGeometry(
         const dx = (curN.x * Math.cos(ang) + curB.x * Math.sin(ang)) * rx;
         let dy = (curN.y * Math.cos(ang) + curB.y * Math.sin(ang)) * rx;
         if (dy > 0) dy *= capSquash;
-        const dz = (curN.z * Math.cos(ang) + curB.z * Math.sin(ang)) * rx;
+        let dz = (curN.z * Math.cos(ang) + curB.z * Math.sin(ang)) * rx;
+        if (dz < 0) dz *= backSquash;
 
         positions.push(center.x + dx, center.y + dy, center.z + dz);
         uvs.push(u, 1 - t);
@@ -585,7 +655,7 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
         let yTopAtAngle = 1.355;
         if (ref === '03') {
           // Sweetheart neckline cleanly meeting the sculpted off-shoulder folded satin cuff
-          yTopAtAngle = 1.340 - 0.054 * Math.pow(Math.max(0, cosA), 2.4) - 0.025 * Math.max(0, -cosA);
+          yTopAtAngle = 1.352 - 0.038 * Math.pow(Math.max(0, cosA), 2.4) - 0.025 * Math.max(0, -cosA);
         } else if (ref === '04') {
           // Crisp tailored square Chantilly lace neckline matching 04.webp
           const sq = smoothstepNum(0.45, 0.72, Math.max(0, cosA));
@@ -610,6 +680,7 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
         }
 
         let y: number;
+        let xc: number;
         let zc: number;
         let rx: number;
         let rz: number;
@@ -617,7 +688,7 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
         if (vNorm <= 0.32) {
           const tb = vNorm / 0.32;
           y = THREE.MathUtils.lerp(yTopAtAngle, yWaist, tb);
-          [zc, rx, rz] = sampleFemaleCrossSection(y);
+          [xc, zc, rx, rz] = sampleFemaleCrossSection(y);
           const bustBump = 0.020 * Math.exp(-Math.pow((y - 1.292) / 0.082, 2)) * Math.max(0, cosA);
           // Subtle horizontal draped satin folds across strapless 05 & cowl 07 bust
           const bustDrape = (ref === '05' || ref === '07')
@@ -627,7 +698,9 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
         } else {
           const ts = (vNorm - 0.32) / 0.68;
           y = THREE.MathUtils.lerp(yWaist, yBot, ts);
-          const [zcWaist, rxWaist, rzWaist] = sampleFemaleCrossSection(Math.max(0.93, y));
+          const [xcWaist, zcWaist, rxWaist, rzWaist] = sampleFemaleCrossSection(Math.max(0.93, y));
+          // Taper xc back to 0 gracefully below knee so floor train sits centered on the feet
+          xc = THREE.MathUtils.lerp(xcWaist, 0, smoothstepNum(0.35, 0.90, ts));
           zc = zcWaist;
 
           let fold: number;
@@ -664,7 +737,7 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
         const train = profile.train * Math.pow(tsTrain, 3.2) * Math.pow(Math.max(0, -cosA), 1.8) * sweep;
         const hemLift = Math.sin(angle * pleats + 1.8) * amplitude * 0.16 * tsTrain * tsTrain;
 
-        const px = sinA * rx;
+        const px = xc + sinA * rx;
         const pz = zc + cosA * rz - train;
         const py = y + hemLift;
 
@@ -700,10 +773,10 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
         const frontW = Math.max(0, cosA);
         const sideW = Math.abs(sinA);
         // Clean sweetheart V dip at center chest & flat tailored band over outer upper arms
-        const dip = -0.056 * Math.pow(frontW, 2.2) - 0.010 * Math.pow(sideW, 2.0);
+        const dip = -0.040 * Math.pow(frontW, 2.2) - 0.010 * Math.pow(sideW, 2.0);
         const armWrap = 0.048 * Math.pow(sideW, 1.65);
-        const px = sinA * (0.158 + armWrap + foldOut);
-        const pz = -0.016 + cosA * (0.126 + foldOut * 1.2);
+        const px = -0.014 + sinA * (0.158 + armWrap + foldOut);
+        const pz = -0.022 + cosA * (0.126 + foldOut * 1.2);
         const py = yBand + dip;
         positions.push(px, py, pz);
         uvs.push(0.25 + sinA * 0.20, 0.94 - tb * 0.05);
@@ -737,8 +810,8 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
         const t = r / segs;
         const archY = Math.sin(t * Math.PI);
         const py = THREE.MathUtils.lerp(1.356, 1.366, t) + archY * 0.072;
-        const cx = side * THREE.MathUtils.lerp(0.088, 0.114, archY);
-        const pz = THREE.MathUtils.lerp(0.084, -0.104, t);
+        const cx = -0.013 + side * THREE.MathUtils.lerp(0.088, 0.114, archY);
+        const pz = THREE.MathUtils.lerp(0.078, -0.106, t);
         for (const edge of [-1, 1]) {
           const px = cx + edge * strapW;
           positions.push(px, py, pz);
@@ -1465,7 +1538,7 @@ export function WeddingGarments({
 
   const hasBrideMan = Boolean(parts.plushMan);
   const hasGroomKhan = isAoDai && look.body === 'm';
-  const hasHeadProps = hasBrideMan || hasGroomKhan || look.reference === '02' || look.reference === '06' || Boolean(parts.veil);
+  const hasHeadProps = hasBrideMan || hasGroomKhan || look.reference === '06' || Boolean(parts.veil);
 
   return (
     <group ref={root}>
@@ -1493,7 +1566,11 @@ export function WeddingGarments({
         <group ref={head} position={[0, 1.54, 0]}>
           {/* Plush traditional Vietnamese Mấn (01 full crimson velvet halo, 09 padded blush silk over wavy hair) */}
           {hasBrideMan && parts.plushMan && (
-            <group position={[0, 0.130, 0.002]} rotation={[-0.24, 0, 0]} scale={[1.00, 0.99, 0.96]}>
+            <group
+              position={look.reference === '01' ? [0, 0.138, -0.014] : [0, 0.130, 0.002]}
+              rotation={[-0.24, 0, 0]}
+              scale={look.reference === '01' ? [1.05, 1.02, 0.96] : [1.00, 0.99, 0.96]}
+            >
               <mesh geometry={parts.plushMan} castShadow={castShadow}>
                 <meshPhysicalMaterial
                   color="#ffffff"
@@ -1524,18 +1601,6 @@ export function WeddingGarments({
                 <mesh key={i} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.0085 * i, 0]} castShadow={castShadow}>
                   <torusGeometry args={[radius, 0.009, 8, 40]} />
                   <meshPhysicalMaterial color={look.fabric} roughness={0.80} sheen={0.25} />
-                </mesh>
-              ))}
-            </group>
-          )}
-
-          {/* Luminous pearl hairpins nestled above Look 02 low chignon */}
-          {look.reference === '02' && look.body === 'f' && (
-            <group position={[0, 0.058, -0.105]}>
-              {[-0.026, 0, 0.026].map((px, i) => (
-                <mesh key={i} position={[px, Math.abs(px) * 0.18, -Math.abs(px) * 0.25]}>
-                  <sphereGeometry args={[0.0065, 12, 10]} />
-                  <meshStandardMaterial color="#fbf7f0" roughness={0.20} metalness={0.18} />
                 </mesh>
               ))}
             </group>

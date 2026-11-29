@@ -42,10 +42,10 @@ BRIDE_SPECS = {
         'goldRoughness': True, 'normalStrength': 1.35, 'reliefGain': 1.15,
     },
     '02': {
-        'baseId': 'female_adult_07', 'headId': 'female_adult_07', 'cut': 'ao-dai', 'fabric': '#f6eee2', 'accent': '#e4cdb1',
+        'baseId': 'female_adult_11', 'headId': 'female_adult_11', 'cut': 'ao-dai', 'fabric': '#f6eee2', 'accent': '#e4cdb1',
         'yTop': 1.412, 'yWaist': 1.10, 'yBot': 0.120, 'coreTop': 0.112, 'coreWaist': 0.100, 'coreBot': 0.148,
         'hasSleeve': True, 'sleeveX': (0.122, 0.175), 'sleeveY': (0.88, 1.34), 'rejectSkin': True,
-        'normalStrength': 1.10, 'reliefGain': 0.90,
+        'normalStrength': 0.95, 'reliefGain': 0.72,
     },
     '03': {
         'baseId': 'female_party_01', 'headId': 'female_adult_08', 'cut': 'ball', 'fabric': '#fcf4e8', 'accent': '#eadbc8',
@@ -61,7 +61,7 @@ BRIDE_SPECS = {
         'normalStrength': 1.30, 'reliefGain': 1.35,
     },
     '05': {
-        'baseId': 'female_party_01', 'headId': 'female_adult_07', 'cut': 'column', 'fabric': '#eadac4', 'accent': '#f6ead9',
+        'baseId': 'female_party_01', 'headId': 'female_adult_11', 'cut': 'column', 'fabric': '#eadac4', 'accent': '#f6ead9',
         'yTop': 1.305, 'yWaist': 1.10, 'yBot': 0.050, 'coreTop': 0.106, 'coreWaist': 0.092, 'coreBot': 0.165,
         'hasSleeve': False, 'rejectSkin': True, 'rejectAllSkin': True,
         'normalStrength': 1.20, 'reliefGain': 0.75,
@@ -81,7 +81,7 @@ BRIDE_SPECS = {
         'normalStrength': 1.15, 'reliefGain': 0.85,
     },
     '08': {
-        'baseId': 'female_party_01', 'headId': 'female_adult_07', 'cut': 'mermaid', 'fabric': '#cfa97a', 'accent': '#eed6aa',
+        'baseId': 'female_party_01', 'headId': 'female_adult_11', 'cut': 'mermaid', 'fabric': '#cfa97a', 'accent': '#eed6aa',
         'yTop': 1.262, 'yWaist': 1.10, 'yBot': 0.050, 'coreTop': 0.100, 'coreWaist': 0.088, 'coreBot': 0.155,
         'hasSleeve': False, 'rejectSkin': False, 'rejectTopSkin': True,
         'beadRoughness': True, 'normalStrength': 1.40, 'reliefGain': 1.45,
@@ -91,10 +91,10 @@ BRIDE_SPECS = {
         'yTop': 1.402, 'yWaist': 1.09, 'yBot': 0.150, 'coreTop': 0.114, 'coreWaist': 0.102, 'coreBot': 0.150,
         'hasSleeve': True, 'sleeveX': (0.126, 0.180), 'sleeveY': (0.89, 1.22),
         'rejectSkin': True, 'rejectHair': True, 'rejectSleeveDark': 150.0,
-        'normalStrength': 1.15, 'reliefGain': 1.00,
+        'normalStrength': 1.05, 'reliefGain': 0.85,
     },
     '10': {
-        'baseId': 'female_party_01', 'headId': 'female_adult_07', 'cut': 'column', 'fabric': '#f8f1e6', 'accent': '#dfc9b5',
+        'baseId': 'female_party_01', 'headId': 'female_adult_11', 'cut': 'column', 'fabric': '#f8f1e6', 'accent': '#dfc9b5',
         'yTop': 1.320, 'yWaist': 1.10, 'yBot': 0.050, 'coreTop': 0.106, 'coreWaist': 0.090, 'coreBot': 0.172,
         'hasSleeve': False, 'rejectSkin': True, 'rejectAllSkin': True,
         'normalStrength': 1.20, 'reliefGain': 0.78,
@@ -303,7 +303,7 @@ def build_tangent_normal_tile(rgb_tile: np.ndarray, depth_tile: np.ndarray | Non
     ny = np.clip((dy_geo + dy_tex) + weave_y, -0.82, 0.82)
     nz = np.sqrt(np.maximum(0.08, 1.0 - nx * nx - ny * ny))
 
-    # Feather extreme side border (u < 16 or u > w-16) back to flat (0,0,1) so front/back seam has zero normal crease
+    # Feather extreme side border & smooth Mandarin collar band (top 5.5% on Ao Dai) so collar is silky smooth up close!
     edge = np.ones((1, w), dtype=np.float32)
     ramp = np.linspace(0.0, 1.0, 18, dtype=np.float32)
     edge[0, :18] = ramp
@@ -460,6 +460,15 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
         b_med = np.median(back_tile[:, 100:412, :].reshape(-1, 3), axis=0)
         back_tile = np.clip(back_tile + (front_med - b_med)[None, None, :] * 0.72, 0.0, 255.0)
 
+    # For Ao Dai (01, 02, 09): softly smooth top Mandarin collar band (top 52px) so neck/chin shadows never make bumpy dots on the collar!
+    if spec['cut'] == 'ao-dai':
+        collar_h = 54
+        c_ramp = np.linspace(1.0, 0.0, collar_h, dtype=np.float32)[:, None, None]
+        f_smooth = gaussian_filter(front_tile[:collar_h], sigma=(4.5, 4.5, 0))
+        front_tile[:collar_h] = front_tile[:collar_h] * (1.0 - 0.72 * c_ramp) + f_smooth * (0.72 * c_ramp)
+        b_smooth = gaussian_filter(back_tile[:collar_h], sigma=(4.5, 4.5, 0))
+        back_tile[:collar_h] = back_tile[:collar_h] * (1.0 - 0.72 * c_ramp) + b_smooth * (0.72 * c_ramp)
+
     garment_atlas = np.concatenate([front_tile, back_tile], axis=1)
     garment_img = Image.fromarray(np.uint8(np.clip(garment_atlas, 0.0, 255.0)))
 
@@ -468,6 +477,11 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
     r_gain = float(spec.get('reliefGain', 0.95))
     front_nrm = build_tangent_normal_tile(front_tile, front_z_tile, n_str, r_gain)
     back_nrm = build_tangent_normal_tile(back_tile, back_z_tile, n_str * 0.85, r_gain * 0.75)
+    if spec['cut'] == 'ao-dai':
+        flat_nrm = np.array([128.0, 128.0, 255.0], dtype=np.float32)[None, None, :]
+        c_ramp = np.linspace(0.85, 0.0, 64, dtype=np.float32)[:, None, None]
+        front_nrm[:64] = front_nrm[:64] * (1.0 - c_ramp) + flat_nrm * c_ramp
+        back_nrm[:64] = back_nrm[:64] * (1.0 - c_ramp) + flat_nrm * c_ramp
     normal_atlas = np.concatenate([front_nrm, back_nrm], axis=1)
     normal_img = Image.fromarray(np.uint8(np.clip(normal_atlas, 0.0, 255.0)))
 
@@ -577,23 +591,16 @@ def build_face_atlas(base_id: str, photo_rgb: np.ndarray, lm: dict) -> tuple[Ima
         hair_m = gaussian_filter(hair_zone.astype(np.float32), sigma=2.5)
         base_up = base_up * (1.0 - 0.34 * hair_m[:, :, None]) + np.array([18.0, 14.0, 12.0], dtype=np.float32)[None, None, :] * (0.34 * hair_m[:, :, None])
     elif base_id in ('female_adult_08', 'female_adult_07', 'female_adult_05'):
-        # 1) Darken brown/chestnut hair to rich silky Vietnamese dark espresso-black (#1a1513), strictly protecting neck/chest skin!
-        not_face = (yy_c > size * 0.72) | ((yy_c < size * 0.50) & ((xx_c < size * 0.28) | (xx_c > size * 0.72) | (yy_c < size * 0.18)))
-        not_eye_mouth = ~((yy_c > size * 0.75) & (xx_c > size * 0.65))
-        # Protect warm neck & upper chest skin triangle on female_adult_08 / 07 / 05 (eliminates black choker artifact on 03/04/06!)
+        # 1) Organic color-based continuous hair darkening (ZERO hard rectangular steps at temples/hairline!)
         r_b, g_b, b_b = base_up[:, :, 0], base_up[:, :, 1], base_up[:, :, 2]
-        is_neck_skin = (
-            (xx_c > size * 0.18)
-            & (xx_c < size * 0.82)
-            & (yy_c > size * 0.45)
-            & (yy_c < size * 0.86)
-            & ((r_b - b_b) > 16.0)
-            & (r_b > g_b + 5.0)
-            & (orig_l > 65.0)
-        )
-        hair_zone = not_face & not_eye_mouth & (~binary_dilation(is_neck_skin, iterations=6)) & (orig_l > 4.0) & (orig_l < 145.0) & ((r_b - b_b) < 52.0)
-        hair_m = gaussian_filter(hair_zone.astype(np.float32), sigma=2.5)
-        hair_tint = np.clip(base_up * np.array([0.36, 0.35, 0.38], dtype=np.float32)[None, None, :] + np.array([6.0, 5.0, 5.0], dtype=np.float32)[None, None, :], 12.0, 95.0)
+        not_eye_mouth = ~((yy_c > size * 0.74) & (xx_c > size * 0.64))
+        # Protect face center oval (eyes, brows, nose, mouth) + warm skin pixels everywhere
+        face_protect = (((xx_c - size * 0.50) / (size * 0.16)) ** 2 + ((yy_c - size * 0.34) / (size * 0.19)) ** 2) < 1.0
+        warm_skin = (orig_l > 92.0) & ((r_b - b_b) > 20.0) & (r_b > g_b + 6.0)
+        # Continuous hair detection: dark/medium-brown hair pixels anywhere outside eye/mouth atlas & central face
+        hair_zone = not_eye_mouth & (~face_protect) & (~warm_skin) & (orig_l > 4.0) & (orig_l < 118.0) & ((r_b - b_b) < 42.0)
+        hair_m = gaussian_filter(hair_zone.astype(np.float32), sigma=3.5)
+        hair_tint = np.clip(base_up * np.array([0.42, 0.40, 0.42], dtype=np.float32)[None, None, :] + np.array([8.0, 6.5, 6.0], dtype=np.float32)[None, None, :], 14.0, 96.0)
         base_up = base_up + (hair_tint - base_up) * np.clip(hair_m * 1.15, 0.0, 1.0)[:, :, None]
 
         # 2) Tint Caucasian grey/green iris (bottom-right eye atlas in rotated base_up: xx 0.70..0.78, yy 0.88..0.96) to warm Vietnamese dark brown!
@@ -704,7 +711,7 @@ def build_face_atlas(base_id: str, photo_rgb: np.ndarray, lm: dict) -> tuple[Ima
     out_up = np.clip(harmonized_base + (matched - harmonized_base) * blend[:, :, None], 0.0, 255.0)
     # Fill ONLY pure-black UV background gutter (RGB < 3) immediately adjacent to the neck/collarbone skin island
     # so preserved collarbone bridge triangles never sample black padding AND dark hair shadows (luma 6..30) are 100% untouched!
-    if base_id in ('female_adult_08', 'female_adult_07', 'female_adult_05'):
+    if base_id in ('female_adult_11', 'female_adult_08', 'female_adult_07', 'female_adult_05'):
         yy_g, xx_g = np.mgrid[:size, :size].astype(np.float32)
         out_l = out_up[:, :, 0] * 0.299 + out_up[:, :, 1] * 0.587 + out_up[:, :, 2] * 0.114
         r_o, g_o, b_o = out_up[:, :, 0], out_up[:, :, 1], out_up[:, :, 2]
