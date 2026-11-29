@@ -460,14 +460,26 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
         b_med = np.median(back_tile[:, 100:412, :].reshape(-1, 3), axis=0)
         back_tile = np.clip(back_tile + (front_med - b_med)[None, None, :] * 0.72, 0.0, 255.0)
 
-    # For Ao Dai (01, 02, 09): softly smooth top Mandarin collar band (top 52px) so neck/chin shadows never make bumpy dots on the collar!
+    # For Ao Dai (01, 02, 09): synthesize a spotless uniform woven silk Mandarin collar band (top 58px)
+    # from clean un-embroidered back-fabric median so ZERO beige studio background or neck skin leaks onto collar sides!
     if spec['cut'] == 'ao-dai':
-        collar_h = 54
-        c_ramp = np.linspace(1.0, 0.0, collar_h, dtype=np.float32)[:, None, None]
-        f_smooth = gaussian_filter(front_tile[:collar_h], sigma=(4.5, 4.5, 0))
-        front_tile[:collar_h] = front_tile[:collar_h] * (1.0 - 0.72 * c_ramp) + f_smooth * (0.72 * c_ramp)
-        b_smooth = gaussian_filter(back_tile[:collar_h], sigma=(4.5, 4.5, 0))
-        back_tile[:collar_h] = back_tile[:collar_h] * (1.0 - 0.72 * c_ramp) + b_smooth * (0.72 * c_ramp)
+        collar_h = 58
+        clean_cloth = back_tile[240:640, 120:392, :]
+        collar_base = np.median(clean_cloth.reshape(-1, 3), axis=0)
+        # Preserve gentle vertical silk weave texture without any skin/wall contamination
+        yy_c, xx_c = np.mgrid[:collar_h, :front_tile.shape[1]].astype(np.float32)
+        c_ramp = np.clip(1.0 - (yy_c / float(collar_h - 1)) ** 1.35, 0.0, 1.0)
+        edge_boost = smoothstep(0.24, 0.44, np.abs(xx_c / float(front_tile.shape[1] - 1) - 0.5))
+        weave = (np.sin(xx_c * 0.42) * 1.4 + np.cos(yy_c * 0.55) * 1.1)[:, :, None]
+        # Pure solid silk collar color (slightly warmer/richer at very top rim)
+        pure_collar = np.clip(collar_base[None, None, :] + weave, 0.0, 255.0)
+        # Replace strongly wherever pixel deviates from pure cloth (skin/wall) OR near top/side edges of collar
+        f_dev = smoothstep(14.0, 34.0, np.linalg.norm(front_tile[:collar_h] - collar_base[None, None, :], axis=2))
+        f_mix = np.clip(np.maximum(c_ramp * (0.72 + 0.28 * edge_boost), f_dev * (0.35 + 0.65 * c_ramp)), 0.0, 0.96)
+        front_tile[:collar_h] = front_tile[:collar_h] * (1.0 - f_mix[:, :, None]) + pure_collar * f_mix[:, :, None]
+        b_dev = smoothstep(14.0, 34.0, np.linalg.norm(back_tile[:collar_h] - collar_base[None, None, :], axis=2))
+        b_mix = np.clip(np.maximum(c_ramp * 0.88, b_dev * (0.40 + 0.60 * c_ramp)), 0.0, 0.96)
+        back_tile[:collar_h] = back_tile[:collar_h] * (1.0 - b_mix[:, :, None]) + pure_collar * b_mix[:, :, None]
 
     garment_atlas = np.concatenate([front_tile, back_tile], axis=1)
     garment_img = Image.fromarray(np.uint8(np.clip(garment_atlas, 0.0, 255.0)))

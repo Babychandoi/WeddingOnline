@@ -6,7 +6,7 @@ import type { WeddingWardrobePerson } from '@dco/shared';
 import * as THREE from 'three';
 import { detailNormal } from './pbr';
 
-const WEDDING_GARMENT_VERSION = 'studio-9';
+const WEDDING_GARMENT_VERSION = 'studio-10';
 
 const SKIRT_CUTS = {
   ball: { hem: 0.56, flare: 1.42, train: 0.30 },
@@ -245,16 +245,40 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
   const yBot = isMale ? 0.455 : 0.145;
   const [pleats, amplitude] = DRAPE[look.reference];
 
-  // Dense collar & shoulder yoke rows on female Áo Dài so cổ trụ & raglan shoulder are ultra-smooth up close!
+  // Dense collar (with 3mm rolled inner lip!) & shoulder yoke rows on female Áo Dài so cổ trụ & raglan shoulder look tailored up close!
   const rowYs: number[] = [];
+  const rowInset: number[] = [];
   if (isMale) {
     const rows = 44;
-    for (let r = 0; r <= rows; r++) rowYs.push(THREE.MathUtils.lerp(yTop, yBot, r / rows));
+    for (let r = 0; r <= rows; r++) {
+      rowYs.push(THREE.MathUtils.lerp(yTop, yBot, r / rows));
+      rowInset.push(0);
+    }
   } else {
-    const topYs = [1.498, 1.488, 1.476, 1.464, 1.450, 1.434, 1.416, 1.398, 1.380, 1.360];
-    rowYs.push(...topYs);
+    // First 2 rows roll inward 5mm inside the Mandarin collar top rim for real tailored double-layer silk thickness!
+    const topProfile: Array<[number, number]> = [
+      [1.488, -0.006],
+      [1.4985, -0.002],
+      [1.497, 0],
+      [1.488, 0],
+      [1.476, 0],
+      [1.464, 0],
+      [1.450, 0],
+      [1.434, 0],
+      [1.416, 0],
+      [1.398, 0],
+      [1.380, 0],
+      [1.360, 0],
+    ];
+    for (const [ry, ri] of topProfile) {
+      rowYs.push(ry);
+      rowInset.push(ri);
+    }
     const bodyRows = 42;
-    for (let r = 1; r <= bodyRows; r++) rowYs.push(THREE.MathUtils.lerp(1.360, yBot, r / bodyRows));
+    for (let r = 1; r <= bodyRows; r++) {
+      rowYs.push(THREE.MathUtils.lerp(1.360, yBot, r / bodyRows));
+      rowInset.push(0);
+    }
   }
   const rows = rowYs.length - 1;
   const cols = 36;
@@ -266,6 +290,7 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
 
   for (let r = 0; r <= rows; r++) {
     const y = rowYs[r];
+    const inset = rowInset[r];
     const vNorm = THREE.MathUtils.clamp((yTop - y) / (yTop - yBot), 0, 1);
     const belowSplit = y < ySplit ? THREE.MathUtils.clamp((ySplit - y) / (ySplit - yBot), 0, 1) : 0;
 
@@ -278,7 +303,7 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
       rx += belowSplit * 0.018;
       rz += belowSplit * 0.014;
     } else {
-      [xc, zc, rx, rz] = sampleFemaleCrossSection(y, belowSplit * 0.026, belowSplit * 0.016);
+      [xc, zc, rx, rz] = sampleFemaleCrossSection(y, belowSplit * 0.026 + inset, belowSplit * 0.016 + inset);
     }
 
     const slitOpen = belowSplit > 0 ? 0.012 + (isMale ? 0.065 : 0.105) * Math.pow(belowSplit, 0.9) : 0;
@@ -1091,43 +1116,68 @@ function buildSculptedBowTieGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** Sculpted plush traditional Vietnamese mấn (01 full lush crimson velvet halo, 09 sleek padded blush silk). */
+/**
+ * Sculpted traditional Vietnamese Mấn:
+ * - Look 01 (!slim): Authentic FULL 360° closed plush crimson silk circular halo (mấn tròn / khăn đóng)
+ *   wrapping snugly around the crown & tucked cleanly under the bun at the nape — ZERO flat cut ends!
+ * - Look 09 (slim): Padded blush silk headband (mấn bờm) with smoothly tapered closed tips tucked behind ears.
+ */
 function buildPlushManGeometry(slim = false): THREE.BufferGeometry {
-  const segU = 44;
-  const segV = 18;
+  const segU = slim ? 48 : 64;
+  const segV = 22;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= segU; i++) {
     const u = i / segU;
-    const phi = THREE.MathUtils.lerp(-Math.PI * (slim ? 0.52 : 0.55), Math.PI * (slim ? 0.52 : 0.55), u);
-    const crownFullness = Math.cos(phi * 0.82);
-    const majorR = (slim ? 0.085 : 0.095) + (slim ? 0.005 : 0.010) * crownFullness;
-    const tubeH = (slim ? 0.017 : 0.028) + (slim ? 0.006 : 0.013) * crownFullness;
-    const tubeD = (slim ? 0.014 : 0.020) + (slim ? 0.004 : 0.009) * crownFullness;
+    let phi: number;
+    let majorR: number;
+    let tubeH: number;
+    let tubeD: number;
+
+    if (slim) {
+      // Closed tapered blush silk padded headband (09)
+      phi = THREE.MathUtils.lerp(-Math.PI * 0.56, Math.PI * 0.56, u);
+      const tipTaper = Math.pow(Math.max(0, Math.sin(u * Math.PI)), 0.34);
+      const crownFull = Math.cos(phi * 0.85);
+      majorR = 0.088 + 0.006 * crownFull;
+      tubeH = (0.016 + 0.009 * crownFull) * tipTaper;
+      tubeD = (0.015 + 0.007 * crownFull) * tipTaper;
+    } else {
+      // Full 360° closed circular Vietnamese mấn tròn (01): lush stacked silk halo around crown & sides, sleek band tucked under bun at nape!
+      phi = u * Math.PI * 2;
+      const crownW = (Math.cos(phi) + 1) * 0.5; // 1.0 top crown -> 0.5 sides -> 0.0 nape
+      const halo = Math.pow(crownW, 0.72);
+      majorR = 0.092 + 0.011 * halo;
+      tubeH = 0.013 + 0.020 * halo;
+      tubeD = 0.014 + 0.011 * halo;
+    }
 
     const cx = Math.sin(phi) * majorR;
-    const cy = Math.cos(phi) * majorR * 0.92;
+    const cy = Math.cos(phi) * majorR * (slim ? 0.94 : 0.96);
 
     for (let j = 0; j <= segV; j++) {
       const v = j / segV;
       const theta = v * Math.PI * 2;
       const radial = Math.cos(theta) * tubeH;
       const depth = Math.sin(theta) * tubeD;
-      const pleat = 0.0014 * Math.sin(theta * 6);
+      // Subtle concentric folded silk bands matching authentic Vietnamese khăn đóng
+      const pleat = (slim ? 0.0012 : 0.0018) * Math.sin(theta * 8) * (slim ? Math.sin(u * Math.PI) : 1);
 
       positions.push(
         cx + Math.sin(phi) * (radial + pleat),
         cy + Math.cos(phi) * (radial + pleat),
         depth,
       );
-      uvs.push(0.55 + u * 0.40, 0.20 + v * 0.60);
+      // Sample pure un-embroidered back silk region of garment atlas (u 0.60..0.92, v 0.25..0.72) — zero pale top/gold leaks!
+      uvs.push(0.60 + (u % 1) * 0.32, 0.25 + v * 0.47);
 
       if (i < segU && j < segV) {
         const a = i * (segV + 1) + j;
         const b = a + segV + 1;
-        indices.push(a, b, a + 1, a + 1, b, b + 1);
+        // Outward-facing CCW winding so the plush exterior (not hollow interior!) renders with full PBR sheen!
+        indices.push(a, a + 1, b, a + 1, b + 1, b);
       }
     }
   }
@@ -1564,12 +1614,12 @@ export function WeddingGarments({
 
       {hasHeadProps && (
         <group ref={head} position={[0, 1.54, 0]}>
-          {/* Plush traditional Vietnamese Mấn (01 full crimson velvet halo, 09 padded blush silk over wavy hair) */}
+          {/* Plush traditional Vietnamese Mấn (01 full 360° crimson circular halo, 09 padded blush silk headband) */}
           {hasBrideMan && parts.plushMan && (
             <group
-              position={look.reference === '01' ? [0, 0.138, -0.014] : [0, 0.130, 0.002]}
-              rotation={[-0.24, 0, 0]}
-              scale={look.reference === '01' ? [1.05, 1.02, 0.96] : [1.00, 0.99, 0.96]}
+              position={look.reference === '01' ? [0, 0.136, -0.023] : [0, 0.132, -0.004]}
+              rotation={look.reference === '01' ? [0.56, 0, 0] : [0.22, 0, 0]}
+              scale={[1.00, 1.00, 1.00]}
             >
               <mesh geometry={parts.plushMan} castShadow={castShadow}>
                 <meshPhysicalMaterial

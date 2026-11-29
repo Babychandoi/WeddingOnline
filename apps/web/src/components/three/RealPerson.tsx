@@ -62,7 +62,7 @@ function admit(id: string, priority: boolean): boolean {
 
 const paletteLoader = new THREE.TextureLoader();
 const paletteCache = new Map<string, Promise<THREE.Texture>>();
-const WEDDING_TEXTURE_VERSION = 'studio-9';
+const WEDDING_TEXTURE_VERSION = 'studio-10';
 
 function loadPalette(url: string) {
   let texture = paletteCache.get(url);
@@ -545,6 +545,14 @@ export function RealPerson({
       if (wardrobe && !Array.isArray(m.material) && m.material.name.endsWith('_body')) {
         m.geometry = fitBodyUnderDress(m.geometry, m.skeleton, wardrobe);
       }
+      if (wardrobe && !Array.isArray(m.material) && m.material.name === 'f011_opacity') {
+        const opPos = m.geometry.getAttribute('position');
+        // Hide ONLY female_adult_11's oversized ragged alpha-card bun cage (rawY > 0.04) while keeping eyelashes (rawY < -0.10) 100% intact!
+        if (opPos?.normalized && opPos.count > 0 && opPos.getY(0) > 0.04) {
+          m.visible = false;
+          return;
+        }
+      }
       if (wardrobe && !Array.isArray(m.material) && /_(head|opacity)$/.test(m.material.name)) {
         const geometry = fitHead(m.geometry, m.skeleton, wardrobe);
         if (geometry) {
@@ -593,9 +601,11 @@ export function RealPerson({
         const isVelvetSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'velvet');
         const isLinenSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'linen');
         const isTuxSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'silk');
-        // Soft deep jet-espresso matte shading on hair opacity cards across all brides (eliminates grey sheen strips!)
+        // Natural warm dark espresso tint on female hair opacity cards (eliminates harsh pitch-black scalloped bun halo!)
+        const headRigId = wardrobe?.headId ?? wardrobe?.baseId ?? id;
+        const isBunHead = headRigId === 'female_adult_11';
         const matColor = isOpacity && wardrobe?.body === 'f'
-          ? new THREE.Color('#191412')
+          ? new THREE.Color(isBunHead ? '#2c221d' : '#1f1815')
           : sm.color;
 
         const phys = new THREE.MeshPhysicalMaterial({
@@ -630,7 +640,7 @@ export function RealPerson({
           alphaMap: sm.alphaMap,
           transparent: sm.transparent,
           opacity: sm.opacity,
-          alphaTest: isOpacity ? Math.max(0.16, sm.alphaTest) : sm.alphaTest,
+          alphaTest: isOpacity ? Math.max(isBunHead ? 0.56 : 0.34, sm.alphaTest) : sm.alphaTest,
           side: sm.side,
           sheen: isEye || isOpacity ? 0 : isSkin ? 0.24 : isHair ? 0.22 : isVelvetSuit ? 0.28 : isLinenSuit ? 0.08 : 0.26,
           sheenColor: isSkin
