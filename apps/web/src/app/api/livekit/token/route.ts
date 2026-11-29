@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AccessToken } from 'livekit-server-sdk';
 import { dbRepo } from '@dco/database';
-import { TIER_CATALOG } from '@dco/shared';
+import { isHallAwaitingActivation, TIER_CATALOG } from '@dco/shared';
 import { resolveSecret } from '@dco/shared/server';
 import { getRuntimeEnv, isLocalRequestHost } from '@/lib/runtimeEnv';
 import { getSessionFromRequest } from '@/lib/session';
@@ -26,6 +26,9 @@ export async function POST(req: NextRequest) {
   const wedding = await dbRepo.getWeddingBySlug(body.slug);
   if (!wedding) {
     return NextResponse.json({ error: 'WEDDING_NOT_FOUND' }, { status: 404 });
+  }
+  if (isHallAwaitingActivation(wedding) && auth.user.id !== wedding.ownerId) {
+    return NextResponse.json({ error: 'HALL_AWAITING_PAYMENT' }, { status: 403 });
   }
 
   // Strictly only VIP_FULFILLMENT allows LiveKit Voice Chat

@@ -16,8 +16,13 @@ export async function GET(req: NextRequest) {
   if (mineOnly) {
     const auth = await getSessionFromRequest(req);
     if (!auth) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+    const items = await dbRepo.listManageableWeddings(auth.user.id);
     return NextResponse.json({
-      weddings: (await dbRepo.listWeddings(auth.user.id)).map(toPublicWedding),
+      weddings: items.map(({ wedding, myRole }) => ({
+        ...toPublicWedding(wedding),
+        myRole,
+        invitationConfig: resolveInvitationConfig(wedding.invitationConfig, wedding),
+      })),
     });
   }
   return NextResponse.json({

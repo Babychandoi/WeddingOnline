@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   BookOpen,
@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { InvitationMemoryItem, Walkthrough3DTemplateId } from '@dco/shared';
+import { usesCompactMobileScenery } from './walkthroughMobile';
 import {
   CAMERA_FLIGHT_LABELS,
   GALLERY_LAYOUT_LABELS,
@@ -36,17 +37,19 @@ import {
   type WalkthroughEventBoardItem,
   type WalkthroughPhotoItem,
 } from './WalkthroughScene3D';
+import { WalkthroughCardThumb } from './WalkthroughCardThumb';
 
 const WalkthroughSceneCanvas = dynamic(
   () => import('./WalkthroughScene3D').then((m) => m.WalkthroughSceneCanvas),
   { ssr: false },
 );
 
-function detectWebGL(): boolean {
-  if (typeof window === 'undefined') return true;
+function supportsWalkthrough3D(): boolean {
   try {
-    const c = document.createElement('canvas');
-    return Boolean(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl')));
+    const context = document.createElement('canvas').getContext('webgl2');
+    if (!context) return false;
+    context.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -56,6 +59,7 @@ const CAMERA_MODES = Object.keys(CAMERA_FLIGHT_LABELS) as CameraFlightStyle3D[];
 
 export interface WalkthroughInvitationHeroProps {
   themeId: Walkthrough3DTemplateId;
+  opened?: boolean;
   groom: string;
   bride: string;
   dateIso: string;
@@ -83,6 +87,7 @@ export interface WalkthroughInvitationHeroProps {
 
 export function WalkthroughInvitationHero({
   themeId,
+  opened = true,
   groom,
   bride,
   dateIso,
@@ -108,7 +113,7 @@ export function WalkthroughInvitationHero({
   detailsAnchorId = 'chi-tiet-thiep',
 }: WalkthroughInvitationHeroProps) {
   const theme = walkthrough3DTheme(themeId);
-  const [webglOk, setWebglOk] = useState(true);
+  const [webglOk, setWebglOk] = useState<boolean | null>(null);
   const [stationIndex, setStationIndex] = useState(0);
   const [stationRevision, setStationRevision] = useState(0);
   const [freeWalkActive, setFreeWalkActive] = useState(false);
@@ -119,11 +124,17 @@ export function WalkthroughInvitationHero({
   const [cameraOverride, setCameraOverride] = useState<CameraFlightStyle3D | null>(null);
 
   const joystickRef = useRef<JoystickInput>({ x: 0, y: 0, active: false });
-  const joyPadRef = useRef<HTMLDivElement>(null);
-  const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0, active: false });
+  const joyKnobRef = useRef<HTMLSpanElement>(null);
+  const joyGestureRef = useRef<{ pointerId: number; centerX: number; centerY: number; radius: number } | null>(null);
+
+  const enterFreeWalk = useCallback(() => {
+    setAutoTour(false);
+    setInspectOpen(false);
+    setFreeWalkActive(true);
+  }, []);
 
   useEffect(() => {
-    setWebglOk(detectWebGL());
+    setWebglOk(supportsWalkthrough3D());
   }, []);
 
   // Reset camera override when switching templates
@@ -234,34 +245,46 @@ export function WalkthroughInvitationHero({
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const updateJoystickFromPointer = (clientX: number, clientY: number) => {
-    const el = joyPadRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.34;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
+  const updateJoystickFromPointer = ({ pointerId, clientX, clientY }: React.PointerEvent<HTMLDivElement>) => {
+    const gesture = joyGestureRef.current;
+    if (gesture?.pointerId !== pointerId) return;
+    const { centerX, centerY, radius } = gesture;
+    let dx = clientX - centerX;
+    let dy = clientY - centerY;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxR && dist > 0) {
-      dx = (dx / dist) * maxR;
-      dy = (dy / dist) * maxR;
+    if (dist > radius) {
+      dx *= radius / dist;
+      dy *= radius / dist;
     }
-    const nx = dx / maxR;
-    const ny = dy / maxR;
-    joystickRef.current = { x: nx, y: ny, active: true };
-    setJoyKnob({ x: dx, y: dy, active: true });
-    if (!freeWalkActive) {
-      setAutoTour(false);
-      setInspectOpen(false);
-      setFreeWalkActive(true);
-    }
+    joystickRef.current.x = dx / radius;
+    joystickRef.current.y = dy / radius;
+    if (joyKnobRef.current) joyKnobRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
   };
 
-  const resetJoystick = () => {
-    joystickRef.current = { x: 0, y: 0, active: false };
-    setJoyKnob({ x: 0, y: 0, active: false });
+  const startJoystick = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (joyGestureRef.current || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width === 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    joyGestureRef.current = {
+      pointerId: e.pointerId,
+      centerX: rect.left + rect.width / 2,
+      centerY: rect.top + rect.height / 2,
+      radius: rect.width * 0.34,
+    };
+    joystickRef.current.active = true;
+    updateJoystickFromPointer(e);
+    enterFreeWalk();
+  };
+
+  const resetJoystick = ({ pointerId }: React.PointerEvent<HTMLDivElement>) => {
+    if (joyGestureRef.current?.pointerId !== pointerId) return;
+    joyGestureRef.current = null;
+    joystickRef.current.x = 0;
+    joystickRef.current.y = 0;
+    joystickRef.current.active = false;
+    if (joyKnobRef.current) joyKnobRef.current.style.transform = '';
   };
 
   const activePhotoIndex = currentStation.kind === 'photo' ? (currentStation.photoIndex ?? 0) : null;
@@ -280,6 +303,49 @@ export function WalkthroughInvitationHero({
 
   const activeEventIndex = currentStation.kind === 'event' ? (currentStation.eventIndex ?? 0) : null;
   const activeEvent = activeEventIndex !== null ? events[activeEventIndex] : null;
+  const musicButton = musicEnabled && onToggleMusic && (
+    <button
+      type="button"
+      data-testid="walkthrough-music-btn"
+      onClick={onToggleMusic}
+      aria-label={playing ? 'Tắt nhạc cưới' : 'Bật nhạc cưới'}
+      className="absolute right-3.5 top-3.5 z-30 grid h-[42px] w-[42px] place-items-center rounded-full border border-amber-300/55 bg-[#161834]/85 text-[#f6dc9c] shadow-lg backdrop-blur-md transition hover:scale-105 hover:bg-[#1e2147]"
+    >
+      {playing ? <Volume2 className="h-[18px] w-[18px]" /> : <VolumeX className="h-[18px] w-[18px]" />}
+    </button>
+  );
+
+  if (webglOk === null) {
+    return <div aria-busy="true" className="min-h-[460px]" style={{ backgroundColor: theme.cardBgTint }} />;
+  }
+
+  if (!webglOk) {
+    return (
+      <section
+        data-testid="walkthrough-unavailable"
+        aria-label="Thiệp cưới"
+        className="relative mx-auto flex min-h-[460px] w-full max-w-[560px] flex-col items-center justify-center px-5 py-8 text-center text-white"
+        style={{ backgroundColor: theme.cardBgTint }}
+      >
+        {musicButton}
+        <div className="aspect-[4/5] w-full max-w-[330px] overflow-hidden rounded-2xl border border-amber-200/45">
+          <WalkthroughCardThumb templateId={themeId} groom={groom} bride={bride} date={dateIso} coupleCutoutUrl={coupleCutoutUrl} showCameraStyle={false} />
+        </div>
+        <p role="status" className="mt-4 rounded-lg bg-black/45 px-3 py-2 text-sm text-white">
+          Trình duyệt này không hỗ trợ chế độ đi dạo 3D.
+        </p>
+        {editorMode && onEditSpot ? (
+          <button type="button" onClick={() => onEditSpot('cover')} className="mt-3 rounded-full bg-amber-200 px-5 py-2.5 text-sm font-bold text-slate-900">
+            Chỉnh tên và lời chào
+          </button>
+        ) : (
+          <button type="button" data-testid="walkthrough-details-btn" onClick={() => scrollToSection(detailsAnchorId)} className="mt-3 rounded-full bg-amber-200 px-5 py-2.5 text-sm font-bold text-slate-900">
+            Xem chi tiết thiệp
+          </button>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section
@@ -293,10 +359,15 @@ export function WalkthroughInvitationHero({
       }`}
       style={{ backgroundColor: theme.cardBgTint }}
     >
-      <div className="relative h-full w-full overflow-hidden" style={{ backgroundColor: theme.cardBgTint }}>
-        {webglOk ? (
-          <WalkthroughSceneCanvas
+      <div
+        className={`relative h-full w-full overflow-hidden ${
+          usesCompactMobileScenery(themeId) ? '[&_.backdrop-blur-md]:[backdrop-filter:none]' : ''
+        }`}
+        style={{ backgroundColor: theme.cardBgTint }}
+      >
+        <WalkthroughSceneCanvas
             themeId={themeId}
+            opened={opened}
             stationIndex={stationIndex}
             stationRevision={stationRevision}
             stations={stations}
@@ -305,11 +376,7 @@ export function WalkthroughInvitationHero({
             cameraOverride={cameraOverride}
             joystickRef={joystickRef}
             freeWalkActive={freeWalkActive}
-            onEnterFreeWalk={() => {
-              setAutoTour(false);
-              setInspectOpen(false);
-              setFreeWalkActive(true);
-            }}
+            onEnterFreeWalk={enterFreeWalk}
             groom={groom}
             bride={bride}
             dateIso={dateIso}
@@ -320,15 +387,7 @@ export function WalkthroughInvitationHero({
             photos={photos}
             onInspectPhoto={inspectPhotoAt}
             onInspectEvent={inspectEventAt}
-          />
-        ) : (
-          <div
-            className="relative h-full w-full overflow-hidden"
-            style={{
-              background: `linear-gradient(180deg, ${theme.skyTop} 0%, ${theme.skyMid} 55%, ${theme.groundColor} 100%)`,
-            }}
-          />
-        )}
+        />
 
         {/* Top-Left Compact Controls */}
         {!inspectOpen &&
@@ -395,17 +454,7 @@ export function WalkthroughInvitationHero({
           ))}
 
         {/* Top-Right Circular Music/Mute Button */}
-        {musicEnabled && onToggleMusic && (
-          <button
-            type="button"
-            data-testid="walkthrough-music-btn"
-            onClick={onToggleMusic}
-            aria-label={playing ? 'Tắt nhạc cưới' : 'Bật nhạc cưới'}
-            className="absolute right-3.5 top-3.5 z-30 grid h-[42px] w-[42px] place-items-center rounded-full border border-amber-300/55 bg-[#161834]/85 text-[#f6dc9c] shadow-lg backdrop-blur-md transition hover:scale-105 hover:bg-[#1e2147]"
-          >
-            {playing ? <Volume2 className="h-[18px] w-[18px]" /> : <VolumeX className="h-[18px] w-[18px]" />}
-          </button>
-        )}
+        {musicButton}
 
         {/* Station 0 ("Cổng cưới"): Calligraphic Cover Title */}
         <div
@@ -665,22 +714,15 @@ export function WalkthroughInvitationHero({
         {/* Bottom-Left Golden 3D Virtual Joystick */}
         {!inspectOpen && (
           <div
-            ref={joyPadRef}
             data-testid="walkthrough-joystick"
             role="application"
             aria-label="Cần điều khiển đi dạo tự do trong không gian 3D"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              updateJoystickFromPointer(e.clientX, e.clientY);
-            }}
-            onPointerMove={(e) => {
-              if (e.buttons === 0 && !joyKnob.active) return;
-              updateJoystickFromPointer(e.clientX, e.clientY);
-            }}
+            onPointerDown={startJoystick}
+            onPointerMove={updateJoystickFromPointer}
             onPointerUp={resetJoystick}
             onPointerCancel={resetJoystick}
-            className="absolute bottom-4 left-4 z-20 grid h-[88px] w-[88px] cursor-grab touch-none place-items-center rounded-full border border-amber-300/60 bg-[#161834]/75 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md active:cursor-grabbing"
+            onLostPointerCapture={resetJoystick}
+            className="absolute bottom-4 left-4 z-20 grid h-[72px] w-[72px] cursor-grab touch-none place-items-center rounded-full border border-amber-300/60 bg-[#161834]/75 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md active:cursor-grabbing sm:h-[88px] sm:w-[88px]"
           >
             <ChevronUp className="pointer-events-none absolute top-1.5 h-3.5 w-3.5 text-amber-200/80" />
             <ChevronDown className="pointer-events-none absolute bottom-1.5 h-3.5 w-3.5 text-amber-200/80" />
@@ -688,10 +730,10 @@ export function WalkthroughInvitationHero({
             <ChevronRight className="pointer-events-none absolute right-1.5 h-3.5 w-3.5 text-amber-200/80" />
 
             <span
+              ref={joyKnobRef}
               aria-hidden="true"
               className="pointer-events-none h-9 w-9 rounded-full shadow-[0_4px_14px_rgba(243,207,118,0.55)] ring-1 ring-amber-100/70 transition-transform duration-75"
               style={{
-                transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)`,
                 background: 'radial-gradient(circle at 34% 30%, #fff6d2 0%, #f5d073 52%, #c38f34 100%)',
               }}
             />
@@ -747,7 +789,7 @@ export function WalkthroughInvitationHero({
                 type="button"
                 data-testid="walkthrough-station-pill"
                 onClick={() => setStationMenuOpen((o) => !o)}
-                className="inline-flex min-h-[40px] min-w-[118px] items-center justify-center rounded-full border border-amber-300/60 bg-[#161834]/90 px-4 text-[13px] font-bold tracking-wide text-[#fef5df] shadow-lg backdrop-blur-md transition hover:bg-[#232754]"
+                className="inline-flex min-h-[40px] min-w-[104px] items-center justify-center rounded-full border border-amber-300/60 bg-[#161834]/90 px-3 text-[13px] font-bold tracking-wide text-[#fef5df] shadow-lg backdrop-blur-md transition hover:bg-[#232754] sm:min-w-[118px] sm:px-4"
               >
                 {freeWalkActive ? 'Đi dạo tự do' : currentStation.label}
               </button>

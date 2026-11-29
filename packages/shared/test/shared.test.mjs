@@ -13,6 +13,8 @@ import {
   extractTransferCode,
   sanitizeExternalVideoUrl,
   MotionTrack,
+  HEAD_UV_ANCHORS,
+  sanitizeCoupleFaceUrl,
 } from '../dist/index.js';
 
 test('Remote movement plays back at an even speed despite network jitter', () => {
@@ -334,8 +336,12 @@ test('Invitation plans: published only when paid, renewals add on, a paid 3D hal
     invitation3dPlanEnd,
     INVITATION_LIFETIME_UNTIL,
   } = await import('../dist/index.js');
-  assert.equal(INVITATION_2D_TEMPLATES.length, 100);
+  assert.equal(INVITATION_2D_TEMPLATES.length, 132);
   assert.equal(INVITATION_3D_TEMPLATES.length, 100);
+  const { sanitizeInvitationConfig, defaultInvitationConfig } = await import('../dist/index.js');
+  const sampleBase = defaultInvitationConfig({ groomName: 'A', brideName: 'B', weddingDate: '2026-12-20T03:00:00.000Z' });
+  assert.equal(sanitizeInvitationConfig({ templateId: 'chibi-ao-dai' }, sampleBase).templateId, 'chibi-ao-dai');
+  assert.equal(sanitizeInvitationConfig({ templateId: 'tho-tinh' }, sampleBase).templateId, 'tho-tinh');
   assert.deepEqual(INVITATION_PLANS.map((p) => p.priceVnd), [99000, 599000]);
   assert.deepEqual(INVITATION_3D_PLANS.map((p) => p.priceVnd), [199000, 799000]);
 
@@ -385,4 +391,27 @@ test('Invitation plans: published only when paid, renewals add on, a paid 3D hal
   assert.equal(invitationAccess({ tier: 'HAPPINESS', status: 'PUBLISHED_3D', invitationConfig: { templateId: '3d-oai-huong' } }, now).published, true);
   assert.equal(invitationAccess({ tier: 'VIP_FULFILLMENT', status: 'DRAFT' }, now).published, false);
   assert.equal(invitationAccess({ tier: 'HAPPINESS', status: 'ARCHIVED_2D_FOREVER' }, now).published, false);
+});
+
+test('Couple 3D face URL sanitizer & UV anchor table allow safe face uploads only', () => {
+  assert.ok(HEAD_UV_ANCHORS.female_adult_02);
+  assert.ok(HEAD_UV_ANCHORS.business_male_01);
+  assert.equal(sanitizeCoupleFaceUrl(undefined), undefined);
+  assert.equal(sanitizeCoupleFaceUrl(null), null);
+  assert.equal(sanitizeCoupleFaceUrl(''), null);
+  assert.equal(
+    sanitizeCoupleFaceUrl('/api/r2/local-upload?key=weddings%2Fw1%2Ffaces%2Fa.webp'),
+    '/api/r2/local-upload?key=weddings%2Fw1%2Ffaces%2Fa.webp',
+  );
+  assert.equal(
+    sanitizeCoupleFaceUrl('/api/r2/face?key=weddings%2Fw1%2Ffaces%2Fabc.webp'),
+    '/api/r2/face?key=weddings%2Fw1%2Ffaces%2Fabc.webp',
+  );
+  assert.equal(
+    sanitizeCoupleFaceUrl('https://cdn.poiplegal.online/weddings/w1/faces/a.webp'),
+    'https://cdn.poiplegal.online/weddings/w1/faces/a.webp',
+  );
+  assert.equal(sanitizeCoupleFaceUrl('http://insecure.example.com/a.webp'), undefined);
+  assert.equal(sanitizeCoupleFaceUrl('javascript:alert(1)'), undefined);
+  assert.equal(sanitizeCoupleFaceUrl('data:image/png;base64,AAAA'), undefined);
 });

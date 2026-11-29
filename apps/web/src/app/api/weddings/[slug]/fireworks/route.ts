@@ -7,6 +7,7 @@ import {
   filterVietnameseProfanity,
   generateFireworkCode,
   getFireworkPack,
+  isHallAwaitingActivation,
 } from '@dco/shared';
 import { getFireworkPrices, getPlatformBankAccount } from '@/lib/platformSettings';
 import { getSessionFromRequest } from '@/lib/session';
@@ -34,6 +35,9 @@ export async function POST(req: NextRequest, context: { params: { slug: string }
 
   const auth = await getSessionFromRequest(req);
   if (!auth) return NextResponse.json({ error: 'OAUTH_REQUIRED', message: 'Đăng nhập để mua pháo hoa.' }, { status: 401 });
+  if (isHallAwaitingActivation(wedding)) {
+    return NextResponse.json({ error: 'HALL_AWAITING_PAYMENT', message: 'Cần kích hoạt sảnh trước khi mua pháo hoa.' }, { status: 403 });
+  }
 
   const body = (await req.json().catch(() => ({}))) as { packId?: string; message?: string };
   const pack = getFireworkPack(String(body.packId ?? ''));

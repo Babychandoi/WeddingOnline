@@ -6,45 +6,80 @@ import { usePathname } from 'next/navigation';
 import { ArrowRight, Building2 } from 'lucide-react';
 import { WeddingTopDock, type DockNavItem } from '@/components/threeui/LiquidMetalButton';
 
-let cachedAdmin: boolean | null = null;
-let inflight: Promise<boolean> | null = null;
+export interface AuthSummary {
+  authenticated: boolean;
+  displayName: string | null;
+  email: string | null;
+  isPlatformAdmin: boolean;
+}
 
-export function useIsPlatformAdmin(): boolean {
-  const [isAdmin, setIsAdmin] = useState(cachedAdmin ?? false);
+const EMPTY_AUTH: AuthSummary = {
+  authenticated: false,
+  displayName: null,
+  email: null,
+  isPlatformAdmin: false,
+};
+
+let cachedAuth: AuthSummary | null = null;
+let inflight: Promise<AuthSummary> | null = null;
+
+export function invalidateAuthSummaryCache() {
+  cachedAuth = null;
+  inflight = null;
+}
+
+export function useAuthSummary(): AuthSummary & { checked: boolean } {
+  const [summary, setSummary] = useState<AuthSummary>(cachedAuth ?? EMPTY_AUTH);
+  const [checked, setChecked] = useState(cachedAuth !== null);
 
   useEffect(() => {
-    if (cachedAdmin !== null) {
-      setIsAdmin(cachedAdmin);
+    if (cachedAuth !== null) {
+      setSummary(cachedAuth);
+      setChecked(true);
       return;
     }
     if (!inflight) {
       inflight = fetch('/api/auth/me')
         .then((r) => (r.ok ? r.json() : { authenticated: false }))
         .then((d) => {
-          cachedAdmin = Boolean(d?.authenticated && d?.user?.isPlatformAdmin);
-          return cachedAdmin;
+          const next: AuthSummary = {
+            authenticated: Boolean(d?.authenticated),
+            displayName: typeof d?.user?.displayName === 'string' ? d.user.displayName : null,
+            email: typeof d?.user?.email === 'string' ? d.user.email : null,
+            isPlatformAdmin: Boolean(d?.authenticated && d?.user?.isPlatformAdmin),
+          };
+          cachedAuth = next;
+          return next;
         })
         .catch(() => {
-          cachedAdmin = false;
-          return false;
+          cachedAuth = EMPTY_AUTH;
+          return EMPTY_AUTH;
         });
     }
     let alive = true;
     inflight.then((val) => {
-      if (alive) setIsAdmin(val);
+      if (alive) {
+        setSummary(val);
+        setChecked(true);
+      }
     });
     return () => {
       alive = false;
     };
   }, []);
 
-  return isAdmin;
+  return { ...summary, checked };
+}
+
+export function useIsPlatformAdmin(): boolean {
+  return useAuthSummary().isPlatformAdmin;
 }
 
 const BASE_DOCK_ITEMS: Array<{ label: string; href: string; match: (path: string) => boolean }> = [
   { label: 'Thiệp 2D', href: '/thiep-cuoi', match: (p) => p === '/thiep-cuoi' || p.startsWith('/thiep-cuoi/') },
   { label: 'Thiệp 3D', href: '/thiep-cuoi-3d', match: (p) => p.startsWith('/thiep-cuoi-3d') },
   { label: 'Không Gian 3D', href: '/khong-gian', match: (p) => p.startsWith('/khong-gian') },
+  { label: 'Của Tôi', href: '/dashboard', match: (p) => p === '/dashboard' || p.startsWith('/dashboard/') },
   { label: 'Bảng Gói', href: '/bang-gia', match: (p) => p.startsWith('/bang-gia') },
   { label: 'Cẩm Nang', href: '/huong-dan', match: (p) => p.startsWith('/huong-dan') || p.startsWith('/so-sanh') },
 ];

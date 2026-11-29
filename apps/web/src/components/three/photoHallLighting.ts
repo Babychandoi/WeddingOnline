@@ -46,8 +46,8 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
   },
   jp_hokkaido_snow: {
     sky: ['#526685', '#eda78e', 0.29],
-    key: [[-28, 8, -31], '#ffc493', 0.79],
-    fill: ['#a3b9e3', 0.94],
+    key: [[-28, 7, -31], '#ffca9d', 0.75],
+    fill: ['#8baedc', 0.97],
   },
   kr_seoul_hall: {
     key: [[19, 23, 12], '#e8eff9', 1.18],
@@ -74,6 +74,17 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
     sky: ['#566677', '#e0b877', 0.62],
     key: [[-28, 8, -31], '#ffd39c', 1.40],
   },
+  np_himalaya: {
+    sky: ['#4079ae', '#d7e3ed', 0.45],
+    key: [[-27, 32, 18], '#fff5e9', 1.88],
+    fill: ['#b6cced', 0.99],
+    haze: [95, 322],
+  },
+  eg_nile: {
+    sky: ['#7998ad', '#d9b997', 0.38],
+    key: [[-19, 6, -31], '#ffdfa0', 1.34],
+    fill: ['#bec9d8', 0.86],
+  },
   pk_mehndi: {
     sky: ['#262a35', '#48494a', 0],
     fill: ['#c5ccd7', 0.68],
@@ -96,7 +107,7 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
     practical: [[3, 4.4, -8], '#bcddff', 37],
   },
   sg_garden: {
-    sky: ['#231f31', '#514450', 0],
+    sky: ['#31232c', '#604839', 0.21],
     key: [[-12, 31, -19], '#b2b9ed', 0.42],
     practical: [[-5, 5.1, -8], '#97c8ff', 37],
   },
@@ -105,15 +116,40 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
     sky: ['#a0b4c7', '#e1ded1', 0.67],
     key: [[-20, 24, -14], '#fff2db', 1.70],
   },
+  ir_persian_garden: {
+    sky: ['#6690bd', '#d4dde3', 0.18],
+    key: [[-28, 29, 21], '#fff2da', 1.86],
+    fill: ['#bfcee2', 0.82],
+  },
   ke_savanna: {
-    sky: ['#819eb8', '#d6d9d8', 0.89],
-    key: [[-27, 24, 13], '#f2eee1', 1.32],
+    sky: ['#6f8fae', '#c1cfdb', 0.92],
+    key: [[-27, 22, 12], '#fff2d7', 1.44],
+    fill: ['#adbed3', 0.94],
     haze: [66, 264],
+  },
+  et_highlands: {
+    sky: ['#5c88ad', '#bccfdf', 0.38],
+    key: [[-30, 21, 15], '#ffe2aa', 1.71],
+    fill: ['#b0c8e2', 0.83],
+    haze: [67, 239],
+  },
+  ru_birch: {
+    sky: ['#a7b2c1', '#dce1dd', 0.77],
+    key: [[-27, 20, 11], '#fff1d8', 1.34],
+    fill: ['#c7ced7', 0.89],
+    haze: [43, 153],
   },
   it_tuscany: {
     weather: 'clear',
     sky: ['#4883c4', '#c8dbef', 0.20],
     key: [[-24, 35, 9], '#fff3df', 2.25],
+  },
+  it_amalfi: {
+    weather: 'clear',
+    sky: ['#6797be', '#d1deea', 0.27],
+    key: [[-29, 24, 16], '#fff1d9', 1.68],
+    fill: ['#b5cce2', 0.89],
+    haze: [71, 288],
   },
   gr_santorini: {
     sky: ['#537994', '#eeab99', 0.26],
@@ -139,6 +175,11 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
     sky: ['#699aca', '#d5e4ed', 0.61],
     key: [[-26, 36, 15], '#fff4e1', 1.96],
   },
+  no_fjord: {
+    sky: ['#6c92b4', '#c9d2d8', 0.63],
+    key: [[-28, 32, 18], '#f8f0e2', 1.54],
+    haze: [91, 337],
+  },
   nl_tulips: {
     weather: 'soft',
     sky: ['#a5aab6', '#d7d7d8', 0.90],
@@ -146,9 +187,10 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
     haze: [66, 244],
   },
   hr_dubrovnik: {
-    sky: ['#646c8d', '#ceacaa', 0.46],
-    key: [[-26, 16, 17], '#f1e0dc', 0.87],
-    fill: ['#becbe3', 1.09],
+    sky: ['#6c7390', '#d4aaa4', 0.52],
+    key: [[35, 11, -18], '#ffd8bd', 1.11],
+    fill: ['#b9c6df', 1.17],
+    haze: [74, 305],
   },
   hu_budapest: {
     weather: 'night',
@@ -157,8 +199,10 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
   },
   us_vegas: {
     weather: 'soft',
-    sky: ['#9cadaf', '#d2d8e0', 0.62],
-    key: [[-26, 23, -18], '#f0efeb', 1.30],
+    sky: ['#78a8cd', '#d7e1ea', 0.72],
+    key: [[-22, 39, 18], '#f4f0ec', 1.48],
+    fill: ['#d3ddeb', 0.98],
+    haze: [77, 248],
   },
   us_nyc_rooftop: {
     sky: ['#385b8d', '#db9470', 0.16],
@@ -166,9 +210,9 @@ const photoLighting: Partial<Record<Photograph, PhotoHallLighting>> = {
     practical: [[5, 4.4, -6], '#ffd8a0', 29],
   },
   br_rio: {
-    sky: ['#8297aa', '#e5cbbb', 0.47],
-    key: [[-23, 10, -24], '#ffd9b7', 1.33],
-    fill: ['#bacad6', 0.74],
+    sky: ['#7995b1', '#dfc1a8', 0.48],
+    key: [[-27, 8, -32], '#ffddc2', 1.06],
+    fill: ['#a8bdcf', 0.71],
   },
   ar_tango: {
     key: [[-20, 19, 16], '#ffdaa6', 0.88],

@@ -68,6 +68,13 @@ export interface WeddingRecord {
   updatedAt: string;
 }
 
+export type ManageableMemberRole = 'OWNER' | 'BRIDE' | 'GROOM' | 'MC';
+
+export interface ManageableWeddingItem {
+  wedding: WeddingRecord;
+  myRole: ManageableMemberRole;
+}
+
 export interface WeddingMemberRecord {
   id: string;
   weddingId: string;

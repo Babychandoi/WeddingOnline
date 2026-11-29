@@ -1171,6 +1171,297 @@ function BotanicalCover({ theme, data, thumb }: CoverProps) {
   );
 }
 
+/* ───────────── Chibi: illustrated couple cover (works even without studio photos) ───────────── */
+
+function ChibiCover({ theme, data, thumb }: CoverProps) {
+  const p = vnParts(data.date);
+  const isTraditional = theme.ornament === 'song-hy' || theme.ornament === 'lotus' || theme.ornament === 'clouds';
+  const accent = theme.accentText ?? theme.accent;
+  return (
+    <div
+      className="relative flex h-full flex-col items-center justify-between text-center"
+      style={{
+        background: `radial-gradient(85% 60% at 50% 35%, ${softPanel(theme)}, ${theme.paper})`,
+        padding: thumb ? '6cqw 6cqw 7cqw' : '9cqw 7cqw 10cqw',
+      }}
+    >
+      <p className="uppercase" {...rise(0, { fontFamily: theme.display, fontSize: '3cqw', letterSpacing: '0.36em', color: theme.inkSoft })}>
+        {theme.layout.kicker}
+      </p>
+
+      {/* Original SVG Chibi Bride & Groom */}
+      <div className="relative flex min-h-0 flex-1 items-center justify-center" {...rise(1, { width: '68cqw' })}>
+        <svg viewBox="0 0 220 200" className="h-full max-h-[62cqw] w-full drop-shadow-[0_6px_14px_rgba(90,30,40,0.12)]" aria-hidden="true">
+          {/* Halo circle & decorative confetti */}
+          <circle cx="110" cy="104" r="78" fill={theme.panel === theme.paper ? '#fff3f6' : `${theme.line}22`} stroke={theme.line} strokeWidth="1.5" strokeDasharray="4 4" />
+          <path d="M40 48c4-6 12-4 10 3-2 5-8 9-10 11-2-2-8-6-10-11-2-7 6-9 10-3z" fill={theme.accent} opacity="0.7" />
+          <path d="M180 54c3-5 10-3 8 2-2 4-6 7-8 9-2-2-6-5-8-9-2-5 5-7 8-2z" fill={theme.line} opacity="0.85" />
+          {isTraditional && (
+            <text x="110" y="34" textAnchor="middle" fill={theme.accent} fontSize="18" fontWeight="700">
+              囍
+            </text>
+          )}
+
+          {/* Chibi Groom (left) */}
+          <g transform="translate(46,44)">
+            <ellipse cx="30" cy="126" rx="22" ry="6" fill="rgba(0,0,0,0.08)" />
+            {/* Body */}
+            <path
+              d="M12 124 L16 74 Q30 68 44 74 L48 124 Z"
+              fill={isTraditional ? '#1e3c6b' : '#232833'}
+            />
+            <rect x="27" y="72" width="6" height="22" rx="2" fill="#fffdf8" />
+            {isTraditional ? (
+              <circle cx="30" cy="84" r="4.5" fill="#e5b84b" />
+            ) : (
+              <path d="M23 73 L30 77 L37 73 L37 79 L30 76 L23 79 Z" fill="#d94e67" />
+            )}
+            {/* Head */}
+            <circle cx="30" cy="46" r="24" fill="#fbe0cf" />
+            {/* Hair / Khăn Đóng */}
+            <path d="M6 42 Q12 18 30 18 Q48 18 54 42 Q46 31 30 31 Q14 31 6 42 Z" fill="#2a1f1d" />
+            {isTraditional && <ellipse cx="30" cy="21" rx="22" ry="6.5" fill="#1e3c6b" stroke="#e5b84b" strokeWidth="1.5" />}
+            {/* Eyes & rosy cheeks & smile */}
+            <circle cx="21" cy="48" r="2.6" fill="#2b1b18" />
+            <circle cx="39" cy="48" r="2.6" fill="#2b1b18" />
+            <ellipse cx="16" cy="54" rx="4" ry="2.2" fill="#f79ca8" opacity="0.7" />
+            <ellipse cx="44" cy="54" rx="4" ry="2.2" fill="#f79ca8" opacity="0.7" />
+            <path d="M25 56 Q30 61 35 56" fill="none" stroke="#8a3838" strokeWidth="1.8" strokeLinecap="round" />
+          </g>
+
+          {/* Chibi Bride (right) */}
+          <g transform="translate(112,48)">
+            <ellipse cx="32" cy="122" rx="25" ry="6" fill="rgba(0,0,0,0.08)" />
+            {!isTraditional && (
+              <path d="M10 38 Q32 6 54 38 L62 110 Q32 102 2 110 Z" fill="rgba(255,255,255,0.55)" />
+            )}
+            {/* Dress / Áo dài */}
+            <path
+              d={isTraditional ? 'M14 120 L18 70 Q32 64 46 70 L50 120 Z' : 'M6 120 Q12 72 22 68 L42 68 Q52 72 58 120 Z'}
+              fill={isTraditional ? '#c41d2c' : '#fffdf9'}
+              stroke={isTraditional ? '#eab654' : theme.line}
+              strokeWidth="1.2"
+            />
+            {/* Head */}
+            <circle cx="32" cy="42" r="23" fill="#fde3d3" />
+            <path d="M9 40 Q12 16 32 16 Q52 16 55 40 Q46 27 32 28 Q18 27 9 40 Z" fill="#2d1e1b" />
+            {isTraditional ? (
+              <ellipse cx="32" cy="17" rx="23" ry="6.5" fill="#c41d2c" stroke="#eab654" strokeWidth="1.6" />
+            ) : (
+              <path d="M21 19 L26 11 L32 17 L38 11 L43 19 Z" fill="#e5b84b" />
+            )}
+            <circle cx="23" cy="44" r="2.5" fill="#2b1b18" />
+            <circle cx="41" cy="44" r="2.5" fill="#2b1b18" />
+            <ellipse cx="18" cy="50" rx="4" ry="2.2" fill="#f79ca8" opacity="0.7" />
+            <ellipse cx="46" cy="50" rx="4" ry="2.2" fill="#f79ca8" opacity="0.7" />
+            <path d="M27 52 Q32 57 37 52" fill="none" stroke="#a63c46" strokeWidth="1.8" strokeLinecap="round" />
+            {/* Mini bouquet */}
+            <circle cx="14" cy="84" r="9" fill="#f7b3c2" />
+            <circle cx="10" cy="81" r="4" fill="#df4b6b" />
+            <circle cx="17" cy="86" r="4" fill="#fffdf8" />
+          </g>
+
+          {/* Center floating heart */}
+          <path d="M110 74c3.5-5 11-3 9 3-2 4-7 7.5-9 9.5-2-2-7-5.5-9-9.5-2-6 5.5-8 9-3z" fill="#e03c5c" />
+        </svg>
+      </div>
+
+      <CoverHeading thumb={thumb} className="[text-wrap:balance]" {...rise(2, { fontFamily: theme.script, fontSize: '11.8cqw', lineHeight: 1.06, color: accent })}>
+        {data.groom} <span style={{ fontSize: '0.62em' }}>&amp;</span> {data.bride}
+      </CoverHeading>
+
+      <div {...rise(3)}>
+        <span
+          className="inline-block rounded-full tabular-nums uppercase"
+          style={{
+            background: theme.accent,
+            color: theme.onAccent,
+            fontFamily: theme.display,
+            fontSize: '3.6cqw',
+            letterSpacing: '0.24em',
+            padding: '1.3cqw 5cqw',
+            marginTop: '2.2cqw',
+          }}
+        >
+          {pad2(p.day)} · {pad2(p.month)} · {p.year}
+        </span>
+        {!thumb && (
+          <p className="italic" style={{ fontSize: '3cqw', color: theme.inkSoft, marginTop: '1.8cqw' }}>
+            {p.weekday} · {lunarLine(data.date)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Thơ Tình: oat-cream card, window sunlight shadow & tilted 囍 stamp ───────────── */
+
+function ShadowHyCover({ theme, data, thumb }: CoverProps) {
+  const p = vnParts(data.date);
+  return (
+    <div className="relative flex h-full flex-col overflow-hidden" style={{ background: theme.paper, paddingInline: '8cqw' }}>
+      {/* Soft afternoon leaf & window light cast diagonally across cream paper */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-45"
+        style={{
+          background:
+            'repeating-linear-gradient(128deg, rgba(110,82,62,0.08) 0px, rgba(110,82,62,0.08) 28px, transparent 28px, transparent 66px)',
+        }}
+      />
+      <div className="relative z-[1] flex items-center justify-between uppercase" {...rise(0, { fontSize: '2.7cqw', letterSpacing: '0.32em', color: theme.inkSoft, paddingTop: thumb ? '6cqw' : '9cqw', borderBottom: `1px solid ${theme.line}`, paddingBottom: '2.4cqw' })}>
+        <span>{theme.layout.kicker}</span>
+        <span className="tabular-nums">
+          {pad2(p.day)}.{pad2(p.month)}.{String(p.year).slice(2)}
+        </span>
+      </div>
+
+      <div className="relative z-[1] min-h-0 flex-1" {...rise(1, { marginTop: thumb ? '5cqw' : '7cqw' })}>
+        <PhotoOr
+          src={data.cover}
+          alt={alt(data)}
+          theme={theme}
+          small={thumb}
+          eager={!thumb}
+          className="block h-full w-full"
+          position={theme.layout.coverPosition ?? '50% 35%'}
+          style={{ borderRadius: '2cqw', boxShadow: '0 4cqw 8cqw -3cqw rgba(60,35,20,0.22)' }}
+        />
+        {/* Tilted vermilion Song Hy chop stamp */}
+        <div
+          aria-hidden="true"
+          className="absolute grid place-items-center"
+          style={{
+            width: '15.5cqw',
+            height: '15.5cqw',
+            right: '-2.5cqw',
+            bottom: '4cqw',
+            background: '#b82428',
+            color: '#fff6ee',
+            border: `0.45cqw solid ${theme.paper}`,
+            borderRadius: '1.8cqw',
+            transform: 'rotate(-8deg)',
+            boxShadow: '0 1.4cqw 3cqw rgba(90,15,20,0.28)',
+          }}
+        >
+          <span style={{ fontSize: '9cqw', lineHeight: 1 }}>囍</span>
+        </div>
+      </div>
+
+      <div className="relative z-[1] shrink-0 text-center" {...rise(2, { padding: thumb ? '4cqw 0 6cqw' : '6cqw 0 9cqw' })}>
+        <CoverHeading thumb={thumb} className="[text-wrap:balance]" style={{ fontFamily: theme.script, fontSize: '12cqw', lineHeight: 1.05, color: theme.accentText ?? theme.accent }}>
+          {data.groom} <span style={{ fontSize: '0.62em' }}>&amp;</span> {data.bride}
+        </CoverHeading>
+        <p className="tabular-nums uppercase" style={{ fontFamily: theme.display, fontSize: '3.6cqw', letterSpacing: '0.28em', color: theme.ink, marginTop: '1.8cqw' }}>
+          {pad2(p.day)} · THÁNG {pad2(p.month)} · {p.year}
+        </p>
+        {!thumb && (
+          <p className="italic" style={{ fontSize: '3cqw', color: theme.inkSoft, marginTop: '1.2cqw' }}>
+            {p.weekday} · {lunarLine(data.date)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Coquette Ribbon Arch: satin bow crowning a double-arch portrait ───────────── */
+
+function RibbonArchCover({ theme, data, thumb }: CoverProps) {
+  const p = vnParts(data.date);
+  const accent = theme.accentText ?? theme.accent;
+  const floral = theme.layout.floral;
+  return (
+    <div className="relative flex h-full flex-col items-center overflow-hidden text-center" style={{ background: `linear-gradient(${theme.paper}, ${softPanel(theme)})` }}>
+      <p className="uppercase" {...rise(0, { fontFamily: theme.display, fontSize: '2.9cqw', letterSpacing: '0.38em', color: theme.inkSoft, paddingTop: thumb ? '7cqw' : '10cqw' })}>
+        {theme.layout.kicker}
+      </p>
+
+      <div className="relative min-h-0 w-[62cqw] flex-1" {...rise(1, { marginTop: thumb ? '7cqw' : '9cqw' })}>
+        <div className="absolute rounded-t-full" style={{ inset: '-2.4cqw', border: `0.35cqw solid ${theme.line}` }} />
+        <PhotoOr src={data.cover} alt={alt(data)} theme={theme} small={thumb} eager={!thumb} className="relative block h-full w-full rounded-t-full rounded-b-[1.4cqw]" position="50% 30%" />
+        {/* Satin Coquette Bow at the arch crown */}
+        <svg viewBox="0 0 120 64" aria-hidden="true" className="pointer-events-none absolute left-1/2 -translate-x-1/2" style={{ width: '28cqw', top: '-9.5cqw' }}>
+          <path d="M56 32 C34 10 10 14 14 32 C18 46 42 40 56 34 Z" fill={theme.accent} opacity="0.92" />
+          <path d="M64 32 C86 10 110 14 106 32 C102 46 78 40 64 34 Z" fill={theme.accent} opacity="0.92" />
+          <path d="M56 34 L42 62 L52 56 L58 36 Z" fill={theme.accent} opacity="0.82" />
+          <path d="M64 34 L78 62 L68 56 L62 36 Z" fill={theme.accent} opacity="0.82" />
+          <circle cx="60" cy="33" r="6" fill={theme.line} stroke={theme.paper} strokeWidth="1.5" />
+        </svg>
+        {floral && (
+          <img src={floral} alt="" aria-hidden="true" width={760} height={437} loading="lazy" decoding="async" className="pointer-events-none absolute max-w-none" style={{ width: '44cqw', right: '-21cqw', bottom: '-7cqw', transform: 'rotate(-14deg)' }} />
+        )}
+      </div>
+
+      <CoverHeading thumb={thumb} className="[text-wrap:balance]" {...rise(2, { fontFamily: theme.script, fontSize: '12cqw', lineHeight: 1.05, color: accent, padding: thumb ? '4cqw 5cqw 0' : '6cqw 5cqw 0' })}>
+        {data.groom} <span style={{ fontSize: '0.6em' }}>&amp;</span> {data.bride}
+      </CoverHeading>
+      <div {...rise(3, { padding: thumb ? '2cqw 0 7cqw' : '3cqw 0 10cqw' })}>
+        <p className="tabular-nums uppercase" style={{ fontFamily: theme.display, fontSize: '4.3cqw', letterSpacing: '0.28em', color: theme.ink }}>
+          {pad2(p.day)} · {pad2(p.month)} · {p.year}
+        </p>
+        {!thumb && (
+          <p className="italic" style={{ fontSize: '3.1cqw', color: theme.inkSoft, marginTop: '1.2cqw' }}>
+            {p.weekday} · {lunarLine(data.date)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Passport: gold-foiled wedding passport cover with visa stamp ───────────── */
+
+function PassportCover({ theme, data, thumb }: CoverProps) {
+  const p = vnParts(data.date);
+  const gold = theme.line;
+  return (
+    <div className="relative flex h-full flex-col items-center justify-between text-center" style={{ background: `linear-gradient(160deg, ${theme.accent}, ${theme.ground})`, color: theme.onAccent, padding: thumb ? '6cqw' : '9cqw' }}>
+      <div className="pointer-events-none absolute rounded-[3cqw]" style={{ inset: '3.5cqw', border: `0.4cqw solid ${gold}` }} />
+      <div className="pointer-events-none absolute rounded-[2cqw]" style={{ inset: '5.2cqw', border: `0.2cqw dashed ${gold}88` }} />
+
+      <div className="relative z-[1] pt-[2cqw]" {...rise(0)}>
+        <p className="uppercase" style={{ fontSize: '2.8cqw', letterSpacing: '0.42em', color: gold }}>
+          Wedding Passport
+        </p>
+        <p className="mt-1 uppercase" style={{ fontFamily: theme.display, fontSize: '4.4cqw', letterSpacing: '0.22em' }}>
+          Hộ Chiếu Hạnh Phúc
+        </p>
+      </div>
+
+      <div className="relative z-[1] my-[3cqw] min-h-0 flex-1" {...rise(1, { width: '58cqw' })}>
+        <div className="absolute rounded-t-full" style={{ inset: '-1.5cqw', border: `0.35cqw solid ${gold}` }} />
+        <PhotoOr src={data.cover} alt={alt(data)} theme={theme} small={thumb} eager={!thumb} className="block h-full w-full rounded-t-full rounded-b-[1.5cqw]" position="50% 35%" />
+        <div
+          aria-hidden="true"
+          className="absolute -right-[7cqw] bottom-[4cqw] rounded-full uppercase font-bold"
+          style={{
+            border: `0.4cqw solid ${gold}`,
+            background: `${theme.ground}dd`,
+            color: gold,
+            padding: '1.6cqw 3cqw',
+            fontSize: '2.3cqw',
+            letterSpacing: '0.22em',
+            transform: 'rotate(-14deg)',
+          }}
+        >
+          VISA · LIFETIME
+        </div>
+      </div>
+
+      <div className="relative z-[1] pb-[2cqw]" {...rise(2)}>
+        <CoverHeading thumb={thumb} className="[text-wrap:balance]" style={{ fontFamily: theme.script, fontSize: '10.8cqw', lineHeight: 1.08, color: theme.onAccent }}>
+          {data.groom} &amp; {data.bride}
+        </CoverHeading>
+        <p className="tabular-nums uppercase" style={{ fontFamily: theme.display, fontSize: '3.6cqw', letterSpacing: '0.3em', color: gold, marginTop: '1.8cqw' }}>
+          {pad2(p.day)} · {pad2(p.month)} · {p.year}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 const COVERS: Record<CoverKind, (p: CoverProps) => React.ReactElement> = {
   dome: DomeCover,
   medallion: MedallionCover,
@@ -1198,6 +1489,10 @@ const COVERS: Record<CoverKind, (p: CoverProps) => React.ReactElement> = {
   calendar: CalendarCover,
   'red-poster': RedPosterCover,
   botanical: BotanicalCover,
+  chibi: ChibiCover,
+  'shadow-hy': ShadowHyCover,
+  'ribbon-arch': RibbonArchCover,
+  passport: PassportCover,
 };
 
 /**

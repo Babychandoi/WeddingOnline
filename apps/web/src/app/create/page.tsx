@@ -9,6 +9,9 @@ import { OAuthModal } from '@/components/hall/OAuthModal';
 import { VenuePicker } from '@/components/venues/VenuePicker';
 import { TenderCheckoutButton } from '@/components/motion/SystemDelight';
 
+const DAY_HALL_PLAN = TIER_CATALOG.TRIAL_24H;
+const DAY_HALL_PRICE = `${DAY_HALL_PLAN.priceVnd.toLocaleString('vi-VN')}đ`;
+
 export default function CreateWeddingPage() {
   const router = useRouter();
   const [authUser, setAuthUser] = useState<{ id: string; displayName: string } | null>(null);
@@ -172,8 +175,8 @@ export default function CreateWeddingPage() {
           </p>
           <div className="mt-4 grid gap-3 text-xs text-slate-700 sm:grid-cols-3">
             <div className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5">
-              <p className="font-bold text-slate-900">1. Dùng Thử 24h (Miễn phí)</p>
-              <p className="mt-1 text-slate-600">Trải nghiệm kéo thả bàn tiệc 60×60 Grid-Snap, dạo sảnh và gửi link thử cho bạn bè.</p>
+              <p className="font-bold text-slate-900">1. {DAY_HALL_PLAN.nameVi} · {DAY_HALL_PRICE}</p>
+              <p className="mt-1 text-slate-600">Tùy chỉnh bố cục bàn tiệc và đón tối đa {DAY_HALL_PLAN.maxCcu} người cùng lúc.</p>
             </div>
             <div className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5">
               <p className="font-bold text-slate-900">2. Gói Hạnh Phúc (399.000đ)</p>
@@ -223,7 +226,7 @@ export default function CreateWeddingPage() {
               Khởi Tạo Sảnh Cưới 3D
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Chọn gói Phòng Cưới 24h (199.000đ), Gói Hạnh Phúc (399.000đ) hoặc Gói Viên Mãn VIP (1.199.000đ) qua VietQR. Gói Hạnh Phúc &amp; Viên Mãn VIP đã kèm thiệp cưới online. Chỉ cần thiệp? <a href="/thiep-cuoi/tao" className="font-semibold text-rose-700 underline underline-offset-2">Thiết kế thiệp riêng</a>.
+              Chọn gói {DAY_HALL_PLAN.nameVi} ({DAY_HALL_PRICE}), Gói Hạnh Phúc (399.000đ) hoặc Gói Viên Mãn VIP (1.199.000đ) qua VietQR. Gói Hạnh Phúc &amp; Viên Mãn VIP đã kèm thiệp cưới online. Chỉ cần thiệp? <a href="/thiep-cuoi/tao" className="font-semibold text-rose-700 underline underline-offset-2">Thiết kế thiệp riêng</a>.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -277,15 +280,26 @@ export default function CreateWeddingPage() {
                 </div>
               </div>
             ) : (
-              process.env.NODE_ENV !== 'production' && (
-                <button
-                  type="button"
-                  onClick={handleSimulateOrderWebhook}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white hover:bg-amber-400"
-                >
-                  <Sparkles className="h-4 w-4" /> Mô phỏng Webhook SePay Kích Hoạt Gói (Dev)
-                </button>
-              )
+              <div className="space-y-3">
+                <p className="text-sm text-slate-600">Bạn có thể xem trước và chỉnh sửa ngay. Khách chỉ vào được sau khi thanh toán.</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Link href={`/dashboard/${pendingOrder.slug}`} target="_blank" rel="noopener" className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white">
+                    Chỉnh sửa sảnh
+                  </Link>
+                  <Link href={`/w/${pendingOrder.slug}`} target="_blank" rel="noopener" className="rounded-xl border border-amber-200 px-4 py-2.5 text-sm font-bold text-rose-700">
+                    Xem trước sảnh 3D
+                  </Link>
+                </div>
+                {process.env.NODE_ENV !== 'production' && (
+                  <button
+                    type="button"
+                    onClick={handleSimulateOrderWebhook}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white hover:bg-amber-400"
+                  >
+                    <Sparkles className="h-4 w-4" /> Mô phỏng Webhook SePay Kích Hoạt Gói (Dev)
+                  </button>
+                )}
+              </div>
             )}
           </div>
         ) : (

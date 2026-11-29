@@ -102,11 +102,14 @@ export const PhotoboothModal: React.FC<PhotoboothModalProps> = ({
       const presign = await presignRes.json();
       if (!presignRes.ok) throw new Error(presign.error || 'PRESIGN_FAILED');
 
-      await fetch(presign.uploadUrl, {
+      const putRes = await fetch(presign.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': 'image/png' },
         body: blob,
       });
+      if (!putRes.ok) {
+        throw new Error('Chưa tải được ảnh lên kho lưu trữ, bạn thử lại nhé.');
+      }
 
       const registerRes = await fetch(`/api/weddings/${encodeURIComponent(slug)}/photos`, {
         method: 'POST',

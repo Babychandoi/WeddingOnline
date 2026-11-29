@@ -74,6 +74,7 @@ export function SurfaceMaterial({ color: base, theme, role, size, reference }: {
   const tint = paving ?? (usePhoto ? photoTint : color);
   const roughness = usePhoto ? (kind === 'sand' ? 0.92 : kind === 'tile' || kind === 'stone' ? 0.86 : 1) : SURFACE_ROUGHNESS[kind];
   const naturalWood = reference !== undefined && kind === 'wood';
+  const dryStone = Boolean(reference && role === 'floor' && kind === 'stone' && theme.mood !== 'indoor');
   return polished ? (
     <meshPhysicalMaterial
       key={usePhoto ? 'photo' : 'proc'}
@@ -96,9 +97,16 @@ export function SurfaceMaterial({ color: base, theme, role, size, reference }: {
       normalScale={normalScale}
       roughnessMap={paving ? undefined : maps.roughnessMap}
       roughness={paving ? 0.92 : roughness}
-      onBeforeCompile={antiTile}
+      onBeforeCompile={dryStone ? outdoorStoneDetail : antiTile}
     />
   );
+}
+
+function outdoorStoneDetail(shader: THREE.WebGLProgramParametersWithUniforms) {
+  antiTile(shader);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+    roughnessFactor = mix(0.68, 0.98, roughnessFactor);
+  `);
 }
 
 /** Blend the colour map at two scales plus a slow brightness drift, hiding repetition */
@@ -1531,10 +1539,11 @@ export const VenueEnvironment = React.memo(function VenueEnvironment({ theme, ph
   const enclosedRoom = reference?.architecture === 'ballroom' || mood === 'indoor';
   const hasCustomTerrain = Boolean(reference?.terrain);
   const isSnowOrDesert = reference ? reference.floor === 'snow' || reference.floor === 'sand' : snowyOrDesert(theme);
-  const rolling = !enclosedRoom && !hasCustomTerrain && !isSnowOrDesert;
+  const isBayCruise = theme.id === 'vn_ha_long_cruise';
+  const hasOutdoorGround = !isBayCruise && !enclosedRoom && !hasCustomTerrain;
+  const rolling = hasOutdoorGround && !isSnowOrDesert;
   const terrain = useLandscapeGeometry(rolling);
   const isLawn = (reference?.floor ?? surfaceFor(colors.f, theme, 'floor')) === 'grass';
-  const isBayCruise = theme.id === 'vn_ha_long_cruise';
   const border = !isLawn && !isBayCruise && !photoComposition && reference?.floor !== 'snow' && reference?.floor !== 'sand';
   // When PhotoHallSurroundings builds the authentic 3D architecture/courtyard, do not stack legacy box perimeters or flat box centerpieces on top
   const keepPerimeter = !reference;
@@ -1573,8 +1582,8 @@ export const VenueEnvironment = React.memo(function VenueEnvironment({ theme, ph
 
       {reference ? <PhotoHallSurroundings variant={theme.id} profile={reference} /> : kits.b.map((b) => <Backdrop key={b} kind={b} theme={theme} />)}
       <WindClock />
-      {!enclosedRoom && !hasCustomTerrain && !photoComposition && <GroundCover theme={theme} rolling={rolling} />}
-      {!enclosedRoom && !hasCustomTerrain && !isSnowOrDesert && (
+      {hasOutdoorGround && !photoComposition && <GroundCover theme={theme} rolling={rolling} />}
+      {hasOutdoorGround && !isSnowOrDesert && (
         <DistantTreeline
           leafColor="#445e36"
           kind={kits.p === 'pines' && theme.id !== GARDEN_VENUE ? 'pine' : kits.p === 'palms' ? 'palm' : 'broadleaf'}

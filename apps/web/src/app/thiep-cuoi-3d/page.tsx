@@ -131,7 +131,7 @@ export default function Invitation3DGalleryPage() {
                 </p>
                 <div className="mt-8 flex flex-wrap gap-3">
                   <LiquidMetalButton href="/thiep-cuoi-3d/tao" variant="gold" className="min-h-[52px] rounded-full px-7 text-base text-slate-950">
-                    <Sparkles className="h-4 w-4 text-rose-700" /> Tạo thiệp 3D miễn phí
+                    <Sparkles className="h-4 w-4 text-rose-700" /> Tạo bản nháp thiệp 3D
                   </LiquidMetalButton>
                   <Link
                     href="/thiep-cuoi/3d-ho-sen-hoa-dang?khach=Qu%E1%BB%91c+B%E1%BA%A3o"
@@ -202,7 +202,7 @@ export default function Invitation3DGalleryPage() {
           <section id="bang-gia-3d" className="mt-20 scroll-mt-6 border-t border-amber-200/80 pt-14">
             <h2 className="font-serif text-3xl font-bold text-rose-950 sm:text-4xl">Bảng giá Thiệp Cưới 3D</h2>
             <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-slate-700">
-              Giá gói Thiệp Cưới 3D phản ánh công nghệ dựng cảnh WebGL 360°, chuyển cảnh camera đa góc và cá nhân hóa standee/lời chào. Thiết kế nháp miễn phí; chỉ trả phí khi phát hành cho khách.
+              Bạn có thể tạo bản nháp và xem trước thiệp. Để phát hành cho khách, cần gói thiệp 3D hoặc gói sảnh cưới có kèm thiệp.
             </p>
             <ul className="mt-8 grid max-w-2xl gap-4 sm:grid-cols-2">
               {INVITATION_3D_PLANS.map((p) => (

@@ -7,6 +7,7 @@ import { PhotoArchitecture } from './photoArchitecture';
 import { PhotoTerrain, samplePhotoTerrainHeight } from './photoTerrain';
 import { PhotoVegetation } from './photoVegetation';
 import { DrombegStoneCircle } from './PhotoRockOutcrops';
+import { SingaporeSupertrees } from './SingaporeSupertrees';
 import { photoHallSeed, type PhotoHallProfile } from './photoHallProfiles';
 import { painted, wood } from './realMaterials';
 import { InstancedSet } from './realProps';
@@ -199,6 +200,7 @@ export function PhotoHallSurroundings({ variant, profile }: { variant: string; p
       {architecture && <PhotoArchitecture style={architecture} seed={seed} variant={variant} palette={palette} />}
       {plants && <PhotoVegetation style={plants} seed={seed} variant={variant} palette={palette} groundHeight={groundHeight} />}
       {variant === 'ie_celtic' && <DrombegStoneCircle seed={seed} ground={groundHeight} />}
+      {variant === 'sg_garden' && <SingaporeSupertrees />}
       {landmark && <PhotoLandmarks style={landmark} ground={groundHeight} />}
     </group>
   );

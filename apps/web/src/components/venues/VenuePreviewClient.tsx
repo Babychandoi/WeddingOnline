@@ -3,7 +3,7 @@
 import React from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { ArrowLeft, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Maximize, Sparkles, X } from 'lucide-react';
 import { DEFAULT_BRIDE_PERSON, DEFAULT_GROOM_PERSON, getPrefabCenterWorld, getTableSeatAnchors, type SceneLayoutDocument } from '@dco/shared';
 import type { BouquetView, RemoteNpcView, RemotePlayerView } from '../three/VenueScene';
 import { GARDEN_PHOTO_CAMERA } from '../three/gardenReference';
@@ -113,21 +113,29 @@ export function VenuePreviewClient({
 }) {
   const guests = React.useMemo(() => sampleGuests(layout), [layout]);
   const [referenceView, setReferenceView] = React.useState(initialReference);
-  const showingReference = Boolean(reference && referenceView);
-  const photoComposition = reference?.kind === 'garden' && referenceView;
-  const separateReference = reference && referenceView && reference.kind !== 'garden' ? reference : undefined;
+  const [viewingHall, setViewingHall] = React.useState(false);
+  const showingReference = Boolean(reference && referenceView && !viewingHall);
+  const photoComposition = reference?.kind === 'garden' && showingReference;
+  const separateReference = showingReference && reference?.kind !== 'garden' ? reference : undefined;
   const cameraOverride =
     camera && camera.length === 6
       ? { position: [camera[0], camera[1], camera[2]] as [number, number, number], target: [camera[3], camera[4], camera[5]] as [number, number, number] }
       : undefined;
   const previewCamera = cameraOverride ?? (photoComposition ? GARDEN_PHOTO_CAMERA : undefined);
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden" style={{ backgroundColor: venue.sky }}>
+    <div
+      className="relative h-[100dvh] w-full overflow-hidden"
+      style={{ backgroundColor: venue.sky }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && viewingHall) setViewingHall(false);
+      }}
+    >
       {separateReference ? (
         <VenuePhotoCanvas key={venue.id} reference={separateReference} background={venue.sky} capture={capture} cameraOverride={cameraOverride} />
       ) : <VenueScene
         key={`${venue.id}-${photoComposition}`}
         mode="preview"
+        publicPreview={!capture}
         photoComposition={photoComposition}
         previewAutoRotate={!capture}
         previewCamera={previewCamera}
@@ -179,48 +187,55 @@ export function VenuePreviewClient({
           </div>
 
           <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3 sm:p-6">
-            <div className="pointer-events-auto max-w-md rounded-3xl border border-amber-200/80 bg-white/95 p-5 shadow-xl backdrop-blur">
-              <h1 className="font-serif text-2xl font-bold leading-tight text-slate-900 sm:text-3xl">{venue.nameVi}</h1>
-              <p className="mt-1 text-xs font-medium text-slate-500">
-                {venue.place} · {venue.regionName}
-              </p>
-              <p className="mt-2 text-[13px] leading-relaxed text-slate-700">{venue.descriptionVi}</p>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
-                Sảnh cưới 3D trực tuyến trên trình duyệt — hỗ trợ khách mời ở xa dạo sảnh, Voice Chat bàn tiệc LiveKit,
-                Auto-NPC, Photobooth, thiệp cưới online và mừng cưới VietQR minh bạch.
-              </p>
-              {reference && (
-                <>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-                  <button type="button" onClick={() => setReferenceView(true)} aria-pressed={showingReference} className={`min-h-11 rounded-lg px-2.5 ${showingReference ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
-                    Góc ảnh 3D
-                  </button>
-                  <button type="button" onClick={() => setReferenceView(false)} aria-pressed={!showingReference} className={`min-h-11 rounded-lg px-2.5 ${!showingReference ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
-                    Toàn sảnh
-                  </button>
-                  <a href={reference.sourceUrl} title={reference.title} target="_blank" rel="noreferrer" className="ml-1 inline-flex min-h-11 items-center rounded-lg px-2 text-slate-700 underline underline-offset-4 hover:text-rose-700">
-                    Ảnh gốc
-                  </a>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Ảnh của {reference.credit} · <a href={reference.licenseUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">{reference.license}</a>
+            <div className={viewingHall ? 'flex flex-wrap items-end gap-2' : 'pointer-events-auto max-h-[calc(100dvh-5rem)] max-w-md overflow-y-auto rounded-3xl border border-amber-200/80 bg-white/95 p-4 shadow-xl backdrop-blur sm:p-5'}>
+              <h1 className={viewingHall ? 'sr-only' : 'font-serif text-2xl font-bold leading-tight text-slate-900 sm:text-3xl'}>{venue.nameVi}</h1>
+              {!viewingHall && <p className="mt-1 text-xs font-medium text-slate-600">{venue.place} · {venue.regionName}</p>}
+
+              <button
+                type="button"
+                onClick={() => setViewingHall(!viewingHall)}
+                className={viewingHall
+                  ? 'pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-3.5 text-sm font-bold text-slate-900 shadow-md hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700'
+                  : 'mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 text-sm font-bold text-white hover:bg-rose-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 sm:w-auto'}
+              >
+                {viewingHall ? <><X className="h-4 w-4" /> Thoát chế độ xem</> : <><Maximize className="h-4 w-4" /> Vào xem 3D</>}
+              </button>
+
+              {viewingHall ? (
+                <p className="rounded-lg bg-slate-950/85 px-2.5 py-1.5 text-xs text-white">
+                  Kéo để xoay<span className="hidden [@media(pointer:fine)]:inline"> · cuộn để phóng sát</span>
+                  <span className="[@media(pointer:fine)]:hidden"> · chụm hoặc mở hai ngón để zoom</span>
                 </p>
-                {showingReference && reference.kind === 'relief' && <p className="mt-1 text-xs text-slate-600">{reference.subject} · Dựng nổi từ ảnh chụp</p>}
+              ) : (
+                <>
+                  <p className="mt-3 text-[13px] leading-relaxed text-slate-700">{venue.descriptionVi}</p>
+                  {reference && (
+                    <>
+                      <div role="group" aria-label="Góc xem" className="mt-2 flex flex-wrap items-center gap-1 text-xs font-semibold">
+                        <button type="button" onClick={() => setReferenceView(true)} aria-pressed={showingReference} className={`min-h-11 rounded-lg px-2.5 ${showingReference ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+                          Góc ảnh 3D
+                        </button>
+                        <button type="button" onClick={() => setReferenceView(false)} aria-pressed={!showingReference} className={`min-h-11 rounded-lg px-2.5 ${!showingReference ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+                          Toàn sảnh
+                        </button>
+                        <a href={reference.sourceUrl} title={reference.title} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-lg px-2 text-slate-700 underline underline-offset-4 hover:text-rose-700">
+                          Ảnh gốc
+                        </a>
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        Ảnh của {reference.credit} · <a href={reference.licenseUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">{reference.license}</a>
+                      </p>
+                      {showingReference && reference.kind === 'relief' && <p className="mt-1 text-xs text-slate-600">{reference.subject} · Dựng nổi từ ảnh chụp</p>}
+                    </>
+                  )}
+                  <Link
+                    href={`/create?template=${encodeURIComponent(venue.id)}`}
+                    className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-700"
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0" /> Tạo sảnh cưới với không gian này
+                  </Link>
                 </>
               )}
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <Link
-                  href={`/create?template=${encodeURIComponent(venue.id)}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white shadow transition hover:bg-rose-800"
-                >
-                  <Sparkles className="h-4 w-4" /> Tạo sảnh cưới với không gian này
-                </Link>
-                <span className="text-[11px] text-slate-600">
-                  {separateReference?.kind === 'relief' ? 'Kéo để nghiêng' : 'Kéo để xoay'}
-                  <span className="hidden [@media(pointer:fine)]:inline"> · cuộn để phóng sát</span>
-                  <span className="[@media(pointer:fine)]:hidden"> · mở hai ngón để phóng sát</span>
-                </span>
-              </div>
             </div>
           </div>
         </>

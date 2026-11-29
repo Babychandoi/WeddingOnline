@@ -25,8 +25,12 @@ type Rock = {
 
 const profiles: Partial<Record<string, RockProfile>> = {
   is_black_sand: { kind: 'basalt', color: '#575b59', density: 330, shore: true, sites: [[-18.4, -21.4, 0.54], [-19.9, -22.8, 0.36]] },
+  no_fjord: { kind: 'granite', color: '#777c70', density: 133, shore: false, sites: [[-13.8, -23.0, 0.71], [-12.5, -23.9, 0.49], [18.7, -22.0, 0.84]] },
+  hr_dubrovnik: { kind: 'granite', color: '#77767b', density: 350, shore: true, sites: [[10.8, -32.2, 0.59], [13.6, -33.8, 0.77], [16.7, -33.3, 0.63], [18.4, -34.5, 0.69]] },
   cl_atacama: { kind: 'sandstone', color: '#bdb096', density: 120, shore: false, sites: [[-9.45, -21.92, 0.96], [-11.05, -22.44, 0.68], [-13.2, -23.8, 1.13]] },
   jo_wadi_rum: { kind: 'sandstone', color: '#94664d', density: 98, shore: false, sites: [[-17.8, -22.0, 1.08], [-20.1, -23.1, 1.38], [-16.55, -23.35, 0.77]] },
+  et_highlands: { kind: 'granite', color: '#66645e', density: 96, shore: false, sites: [[-17.8, -19.9, 0.70], [19.7, -19.8, 0.56], [21.6, -22.5, 0.73]] },
+  np_himalaya: { kind: 'granite', color: '#747e84', density: 157, shore: true, sites: [[-13.5, -25.4, 0.92], [-17.8, -26.3, 0.61], [-10.2, -25.8, 0.73]] },
   ar_patagonia: { kind: 'granite', color: '#989a98', density: 155, shore: false, sites: [[20.7, -20.85, 0.94], [22.4, -21.3, 0.62], [23.65, -23.1, 0.52]] },
 };
 
@@ -96,9 +100,9 @@ function makeRock(kind: Kind, seed: number, standingSlab = false) {
   return geometry;
 }
 
-function makeMaterial(kind: Kind) {
+function makeMaterial(kind: Kind, seaStack = false) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === 'basalt' ? 0.90 : 0.96 });
-  material.customProgramCacheKey = () => `photo-stone-${kind}`;
+  material.customProgramCacheKey = () => `photo-stone-${kind}${seaStack ? '-sea-stack' : ''}`;
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = 'varying vec3 vRock;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = position;');
@@ -124,6 +128,14 @@ function makeMaterial(kind: Kind) {
         float bands = ${kind === 'sandstone' ? '0.10 * strata + 0.15 * smoothstep(0.55, 0.95, strata)' : kind === 'granite' ? '0.14 * smoothstep(0.55, 0.88, broad + fine * 0.24 * detailFade)' : '-0.12 * pits * detailFade'};
         diffuseColor.rgb *= 0.79 + broad * 0.29 + (fine - 0.5) * 0.13 * detailFade + bands;
         float relief = 0.015 * broad ${kind === 'sandstone' ? '+ 0.003 * strata' : ''};
+        ${seaStack ? `
+          vec3 joint = vRock * vec3(41.0, 3.8, 36.0) + vec3(vRock.y * 4.1, broad, -vRock.y * 2.3);
+          float seams = 1.0 - smoothstep(0.18, 0.37, rockNoise(joint));
+          float layers = rockNoise(vRock * vec3(6.0, 38.0, 7.0) + broad * 0.62);
+          diffuseColor.rgb *= 1.0 - 0.37 * seams * detailFade;
+          diffuseColor.rgb += vec3(0.033, 0.037, 0.040) * smoothstep(0.66, 0.91, layers) * (0.45 + broad * 0.53);
+          relief += (0.011 * layers - 0.015 * seams) * detailFade;
+        ` : ''}
       `).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec3 rockDx = dFdx(-vViewPosition);
         vec3 rockDy = dFdy(-vViewPosition);
@@ -215,6 +227,70 @@ export function PhotoRockOutcrops({ variant, seed, ground }: { variant: string; 
       ))}
     </group>
   );
+}
+
+const REYNISDRANGAR: [x: number, z: number, width: number, height: number, depth: number, lean: number, crown: number][] = [
+  [-7.1, -85.0, 2.72, 4.48, 2.04, 0.22, 0.32],
+  [-4.8, -87.0, 1.66, 6.12, 1.72, -0.15, 0.41],
+  [-0.4, -89.2, 1.72, 6.86, 1.88, 0.18, 0.21],
+  [1.72, -88.7, 1.34, 4.95, 1.35, -0.08, 0.38],
+  [5.90, -91.4, 0.64, 3.53, 0.74, 0.11, 0.25],
+];
+
+function seaStack(seed: number, lean: number, crown: number) {
+  const random = seeded(seed);
+  const sections = 16;
+  const widths = [1.16, 1.0, 0.84, 0.78, 0.65, 0.63, 0.51, crown];
+  const heights = [-0.14, 0.015, 0.16, 0.34, 0.52, 0.68, 0.85, 0.97];
+  const outline = Array.from({ length: sections }, (_, i) => ({
+    angle: Math.PI * 2 * (i + random() * 0.3) / sections, width: 0.81 + random() * 0.30,
+  }));
+  const vertices: number[] = [];
+  const indices: number[] = [];
+  const colors: number[] = [];
+  for (const [ring, height] of heights.entries()) {
+    for (const { angle, width } of outline) {
+      const u = Math.cos(angle), v = Math.sin(angle);
+      const breakLine = Math.sin(angle * 3.0 + ring * 0.41 + lean * 7.0);
+      const radius = widths[ring] * width * (0.95 + random() * 0.10 + breakLine * 0.13);
+      const heightVariation = (u * (0.14 + lean * 0.44) + 0.045 * Math.sin(angle * 4.0)) * Math.max(0, height);
+      const tip = height + heightVariation + (random() - 0.5) * 0.033;
+      vertices.push(u * radius + lean * height + 0.08 * height ** 2, tip, v * radius - 0.13 * height);
+      const light = 0.73 + random() * 0.27 + Math.max(0, height) * 0.10;
+      colors.push(light * 0.092, light * 0.100, light * 0.103);
+    }
+  }
+  for (let row = 0; row < heights.length - 1; row++) {
+    for (let i = 0; i < sections; i++) {
+      const a = row * sections + i;
+      const b = row * sections + (i + 1) % sections;
+      indices.push(a, a + sections, b, b, a + sections, b + sections);
+    }
+  }
+  const last = (heights.length - 1) * sections;
+  for (let i = 1; i < sections - 1; i++) indices.push(last, last + i + 1, last + i);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+let seaStackParts: { meshes: THREE.BufferGeometry[]; material: THREE.Material } | undefined;
+
+export function ReynisdrangarStacks() {
+  seaStackParts ??= {
+    meshes: REYNISDRANGAR.map(([, , , , , lean, crown], index) => seaStack(1687 + index * 83, lean, crown)),
+    material: makeMaterial('basalt', true),
+  };
+  const { meshes, material } = seaStackParts;
+  return <group name="reynisdrangar-sea-stacks" dispose={null}>
+    {REYNISDRANGAR.map(([x, z, width, height, depth], index) => (
+      <mesh key={x} geometry={meshes[index]} material={material} position={[x, -0.035, z]}
+        scale={[width, height, depth]} userData={{ noCastShadow: true }} />
+    ))}
+  </group>;
 }
 
 let drombegSlabs: THREE.BufferGeometry[] | undefined;

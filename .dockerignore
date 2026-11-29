@@ -14,3 +14,11 @@ packages/database/.env
 .local-data-smoke
 infra/cloudflared/credentials.json
 *.log
+apps/web/public/assets/wedding-couple/reconstruction
+apps/web/public/assets/wedding-couple/rigged
+people-assets
+people-assets.zip
+polyhaven-assets
+polyhaven-assets.zip
+poiplegal.online-audit
+*.patch

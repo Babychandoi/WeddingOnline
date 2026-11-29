@@ -27,9 +27,14 @@ import {
   CupidBowOpener,
   EditorialStoryChapters,
   LucernaLanternOpener,
+  PalaceDoorsOpener,
+  ScratchCardOpener,
+  VelvetCurtainOpener,
   WovenEditorialBanner,
+  type OpeningRitualId,
 } from '@/components/motion/InvitationRituals';
 import { WalkthroughInvitationHero } from './walkthrough3d/WalkthroughInvitationHero';
+import { HOI_AN_DIORAMA_TEMPLATE } from './walkthrough3d/hoianArtwork';
 import { formatWalkthroughDate } from './walkthrough3d/themes3d';
 import type { WalkthroughEventBoardItem } from './walkthrough3d/WalkthroughScene3D';
 
@@ -184,26 +189,37 @@ function initials(a: string, b: string): string {
 
 /* ───────────────────────── Envelope ───────────────────────── */
 
-function Envelope({ theme, guestName, photo, monogram, couple, date, onOpen }: { theme: InviteTheme; guestName: string | null; photo: string; monogram: string; couple: string; date: string; onOpen: () => void }) {
+function Envelope({ theme, guestName, photo, monogram, couple, date, onOpen, onReveal }: { theme: InviteTheme; guestName: string | null; photo: string; monogram: string; couple: string; date: string; onOpen: () => void; onReveal?: () => void }) {
   const [phase, setPhase] = useState<'closed' | 'opening' | 'gone'>('closed');
-  const [ritual, setRitual] = useState<'envelope' | 'cupid' | 'lanterns'>('envelope');
+  const [ritual, setRitual] = useState<OpeningRitualId>(() => theme.defaultRitual ?? 'envelope');
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 46, active: false });
+  const revealTimer = useRef<ReturnType<typeof setTimeout>>();
   const env = theme.envelope;
+
+  useEffect(() => () => clearTimeout(revealTimer.current), []);
+  useEffect(() => {
+    setRitual(theme.defaultRitual ?? 'envelope');
+  }, [theme.defaultRitual]);
+
+  const reveal = () => {
+    setPhase('gone');
+    onReveal?.();
+  };
 
   const open = () => {
     if (phase !== 'closed') return;
     setTilt({ rx: 0, ry: 0, gx: 50, gy: 46, active: false });
     onOpen();
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) return setPhase('gone');
+    if (reduce) return reveal();
     setPhase('opening');
-    setTimeout(() => setPhase('gone'), 1900);
+    revealTimer.current = setTimeout(reveal, 1900);
   };
 
   const openDirect = () => {
     if (phase !== 'closed') return;
     onOpen();
-    setPhase('gone');
+    reveal();
   };
 
   if (phase === 'gone') return null;
@@ -233,6 +249,12 @@ function Envelope({ theme, guestName, photo, monogram, couple, date, onOpen }: {
         <CupidBowOpener theme={theme} couple={couple} guestName={guestName} date={date} onOpen={openDirect} />
       ) : ritual === 'lanterns' ? (
         <LucernaLanternOpener theme={theme} couple={couple} guestName={guestName} date={date} onOpen={openDirect} />
+      ) : ritual === 'curtain' ? (
+        <VelvetCurtainOpener theme={theme} couple={couple} guestName={guestName} date={date} onOpen={openDirect} />
+      ) : ritual === 'scratch' ? (
+        <ScratchCardOpener theme={theme} couple={couple} guestName={guestName} date={date} onOpen={openDirect} />
+      ) : ritual === 'doors' ? (
+        <PalaceDoorsOpener theme={theme} couple={couple} guestName={guestName} date={date} onOpen={openDirect} />
       ) : (
         <>
           <div className={`text-center transition-all duration-500 ${opening ? '-translate-y-3 opacity-0' : ''}`} style={{ color: headInk }}>
@@ -333,10 +355,10 @@ function Envelope({ theme, guestName, photo, monogram, couple, date, onOpen }: {
         </>
       )}
 
-      {/* Discreet opening-ritual selector (Classic Envelope · Cupid Bow · Lucerna Lanterns) */}
+      {/* Discreet opening-ritual selector (Classic Envelope · Curtains · Scratch · Doors · Cupid · Lanterns) */}
       {!opening && (
         <div
-          className="mt-4 inline-flex items-center gap-1 rounded-full p-1 text-[11px] font-semibold backdrop-blur-md"
+          className="mt-4 flex max-w-[94vw] flex-wrap items-center justify-center gap-1 rounded-2xl p-1 text-[11px] font-semibold backdrop-blur-md"
           style={{
             background: isDark(theme.ground) ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)',
             border: `1px solid ${theme.line}55`,
@@ -346,7 +368,10 @@ function Envelope({ theme, guestName, photo, monogram, couple, date, onOpen }: {
           {(
             [
               { id: 'envelope', label: '✉️ Phong bì' },
-              { id: 'cupid', label: '💘 Cung Cupid' },
+              { id: 'curtain', label: '🎭 Rèm kéo' },
+              { id: 'scratch', label: '✨ Thẻ cào' },
+              { id: 'doors', label: '🚪 Cổng Hỷ' },
+              { id: 'cupid', label: '💘 Cupid' },
               { id: 'lanterns', label: '🏮 Đèn lồng' },
             ] as const
           ).map((opt) => (
@@ -692,9 +717,10 @@ export function InvitationView(props: InvitationViewProps) {
           couple={`${groom} & ${bride}`}
           date={vnDate(mainDate).replace(/\./g, ' · ')}
           onOpen={() => {
-            setOpened(true);
+            if (config.templateId !== HOI_AN_DIORAMA_TEMPLATE) setOpened(true);
             void startMusic();
           }}
+          onReveal={config.templateId === HOI_AN_DIORAMA_TEMPLATE ? () => setOpened(true) : undefined}
         />
       )}
       {opened && !embedded && !is3D && <Petals colors={theme.petals} />}
@@ -702,6 +728,7 @@ export function InvitationView(props: InvitationViewProps) {
       {is3D && isWalkthrough3DTemplate(config.templateId) && (
         <WalkthroughInvitationHero
           themeId={config.templateId}
+          opened={opened}
           groom={groom}
           bride={bride}
           dateIso={mainDate}
@@ -710,7 +737,7 @@ export function InvitationView(props: InvitationViewProps) {
           quote={config.quote}
           welcomeSubtitle={config.headline ? `${config.headline.toLowerCase()} của` : undefined}
           coupleCutoutUrl={config.coupleCutoutUrl}
-          photos={props.photos}
+          photos={config.templateId === HOI_AN_DIORAMA_TEMPLATE && !sections.album ? [] : props.photos}
           memories={config.memories}
           events={
             sections.events

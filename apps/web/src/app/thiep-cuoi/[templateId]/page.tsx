@@ -52,7 +52,7 @@ export default function TemplateDemoPage({ params, searchParams }: { params: { t
   const backHref = is3D ? '/thiep-cuoi-3d#mau-thiep-3d' : '/thiep-cuoi#mau-thiep';
   const createHref = is3D ? `/thiep-cuoi-3d/tao?mau=${meta.id}` : `/thiep-cuoi/tao?mau=${meta.id}`;
   const collectionPath = is3D ? '/thiep-cuoi-3d' : '/thiep-cuoi';
-  const collectionName = is3D ? `${INVITATION_3D_TEMPLATES.length} Mẫu Thiệp Cưới 3D Dạo Bước` : '100 Mẫu Thiệp Cưới Online 2D';
+  const collectionName = is3D ? `${INVITATION_3D_TEMPLATES.length} Mẫu Thiệp Cưới 3D Dạo Bước` : `${INVITATION_2D_TEMPLATES.length} Mẫu Thiệp Cưới Online 2D`;
   const related = (
     is3D
       ? INVITATION_3D_TEMPLATES.filter((t) => !meta.category3d || t.category3d === meta.category3d)
@@ -140,7 +140,10 @@ export default function TemplateDemoPage({ params, searchParams }: { params: { t
             {is3D ? `Các bộ Thiệp Cưới 3D khác ngoài ${meta.nameVi}` : `Mẫu thiệp cưới cùng phong cách với ${meta.nameVi}`}
           </h2>
           <p className="mt-1.5 text-sm text-slate-600">
-            {meta.descriptionVi} Thiết kế nháp miễn phí, ghi tên từng khách trên phong bì, đổi lịch âm và hỗ trợ hộp mừng VietQR 0% phí.
+            {meta.descriptionVi}{' '}
+            {is3D
+              ? 'Tạo bản nháp và xem trước thiệp. Cần gói thiệp 3D hoặc gói sảnh cưới có kèm thiệp để phát hành. Có thể ghi tên từng khách trên phong bì, đổi lịch âm và dùng hộp mừng VietQR 0% phí.'
+              : 'Thiết kế nháp miễn phí, ghi tên từng khách trên phong bì, đổi lịch âm và hỗ trợ hộp mừng VietQR 0% phí.'}
           </p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {related

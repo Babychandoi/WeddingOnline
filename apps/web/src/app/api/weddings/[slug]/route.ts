@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dbRepo, toPublicWedding } from '@dco/database';
 import {
-  BRIDE_PEOPLE,
-  GROOM_PEOPLE,
+  isCouplePersonId,
+  isHallAwaitingActivation,
+  sanitizeCoupleFaceUrl,
   sanitizeExternalVideoUrl,
   validateSceneLayout,
   type CeremonyConfig,
@@ -14,12 +15,19 @@ import { getSessionFromRequest } from '@/lib/session';
 const HOST_ROLES = new Set(['OWNER', 'BRIDE', 'GROOM']);
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: { slug: string } }
 ) {
   const wedding = await dbRepo.getWeddingBySlug(context.params.slug);
   if (!wedding) {
     return NextResponse.json({ error: 'WEDDING_NOT_FOUND' }, { status: 404 });
+  }
+
+  if (isHallAwaitingActivation(wedding)) {
+    const auth = await getSessionFromRequest(req);
+    if (auth?.user.id !== wedding.ownerId) {
+      return NextResponse.json({ error: 'HALL_AWAITING_PAYMENT' }, { status: 403 });
+    }
   }
 
   const [scene, photos, guestbook, bouquetCatches] = await Promise.all([
@@ -48,9 +56,14 @@ export async function PATCH(
   const wedding = await dbRepo.getWeddingBySlug(context.params.slug);
   if (!wedding) return NextResponse.json({ error: 'WEDDING_NOT_FOUND' }, { status: 404 });
 
-  const member = await dbRepo.getMember(wedding.id, auth.user.id);
-  if (wedding.ownerId !== auth.user.id && (!member || !HOST_ROLES.has(member.role))) {
-    return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+  if (wedding.ownerId !== auth.user.id) {
+    if (isHallAwaitingActivation(wedding)) {
+      return NextResponse.json({ error: 'HALL_AWAITING_PAYMENT' }, { status: 403 });
+    }
+    const member = await dbRepo.getMember(wedding.id, auth.user.id);
+    if (!member || !HOST_ROLES.has(member.role)) {
+      return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+    }
   }
 
   const body = (await req.json()) as {
@@ -67,6 +80,12 @@ export async function PATCH(
     webhookProvider?: string | null;
     webhookSecret?: string | null;
     ceremonyConfig?: CeremonyConfig | null;
+    coupleAppearance?: {
+      bridePersonId: string;
+      groomPersonId: string;
+      brideFaceUrl?: string | null;
+      groomFaceUrl?: string | null;
+    };
     layoutData?: SceneLayoutDocument;
   };
 
@@ -78,13 +97,38 @@ export async function PATCH(
     );
   }
 
-  // Couple characters: a listed person or '' (drawn figure); anything else is dropped
+  // Editing another ceremony setting must preserve the couple's saved looks and custom faces.
   if (body.ceremonyConfig) {
     const cc = { ...body.ceremonyConfig };
-    const keep = (v: unknown, list: Array<{ id: string }>) => v === '' || (typeof v === 'string' && list.some((p) => p.id === v));
-    if (cc.bridePersonId !== undefined && !keep(cc.bridePersonId, BRIDE_PEOPLE)) delete cc.bridePersonId;
-    if (cc.groomPersonId !== undefined && !keep(cc.groomPersonId, GROOM_PEOPLE)) delete cc.groomPersonId;
+    if (!isCouplePersonId('BRIDE', cc.bridePersonId)) cc.bridePersonId = wedding.ceremonyConfig?.bridePersonId;
+    if (!isCouplePersonId('GROOM', cc.groomPersonId)) cc.groomPersonId = wedding.ceremonyConfig?.groomPersonId;
+    const sanitizedBrideFace = sanitizeCoupleFaceUrl(cc.brideFaceUrl);
+    const sanitizedGroomFace = sanitizeCoupleFaceUrl(cc.groomFaceUrl);
+    cc.brideFaceUrl = sanitizedBrideFace !== undefined ? sanitizedBrideFace : wedding.ceremonyConfig?.brideFaceUrl;
+    cc.groomFaceUrl = sanitizedGroomFace !== undefined ? sanitizedGroomFace : wedding.ceremonyConfig?.groomFaceUrl;
     body.ceremonyConfig = cc;
+  }
+  if (body.coupleAppearance !== undefined) {
+    const brideId = body.coupleAppearance?.bridePersonId;
+    const groomId = body.coupleAppearance?.groomPersonId;
+    if (!isCouplePersonId('BRIDE', brideId) || !isCouplePersonId('GROOM', groomId)) {
+      return NextResponse.json({ error: 'INVALID_COUPLE_APPEARANCE', message: 'Mẫu cô dâu hoặc chú rể không hợp lệ.' }, { status: 400 });
+    }
+    const nextBrideFace = sanitizeCoupleFaceUrl(body.coupleAppearance.brideFaceUrl);
+    const nextGroomFace = sanitizeCoupleFaceUrl(body.coupleAppearance.groomFaceUrl);
+    if (
+      (body.coupleAppearance.brideFaceUrl !== undefined && nextBrideFace === undefined) ||
+      (body.coupleAppearance.groomFaceUrl !== undefined && nextGroomFace === undefined)
+    ) {
+      return NextResponse.json({ error: 'INVALID_COUPLE_FACE', message: 'Ảnh khuôn mặt không hợp lệ.' }, { status: 400 });
+    }
+    body.ceremonyConfig = {
+      ...(body.ceremonyConfig ?? wedding.ceremonyConfig),
+      bridePersonId: brideId,
+      groomPersonId: groomId,
+      ...(nextBrideFace !== undefined ? { brideFaceUrl: nextBrideFace } : {}),
+      ...(nextGroomFace !== undefined ? { groomFaceUrl: nextGroomFace } : {}),
+    };
   }
 
   // Photo spots: photo ids and captions stay short plain strings

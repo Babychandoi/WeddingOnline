@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { INVITATION_2D_TEMPLATES } from '@dco/shared';
 import { AdminStudioFooterLink, HomeTopDock, MobileNavStrip } from '@/components/home/AdminStudioSlot';
 
 /**
@@ -56,7 +57,7 @@ export function SiteFooter() {
         </span>
         <div className="flex flex-wrap gap-4">
           <Link href="/thiep-cuoi" className="hover:text-rose-700 hover:underline">
-            100 Mẫu Thiệp 2D
+            {INVITATION_2D_TEMPLATES.length} Mẫu Thiệp 2D
           </Link>
           <Link href="/thiep-cuoi-3d" className="hover:text-rose-700 hover:underline">
             100 Mẫu Thiệp 3D
@@ -78,6 +79,9 @@ export function SiteFooter() {
           </Link>
           <Link href="/create" className="hover:text-rose-700 hover:underline">
             Tạo Sảnh Mới
+          </Link>
+          <Link href="/dashboard" className="font-semibold text-rose-700 hover:underline">
+            Quản Lý Của Tôi
           </Link>
           <AdminStudioFooterLink />
           <Link href="/w/minh-va-linh" className="hover:text-rose-700 hover:underline">

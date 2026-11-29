@@ -18,6 +18,7 @@ import {
   couplePersonId,
   sanitizePersonId,
   getFireworkPack,
+  isHallAwaitingActivation,
   HALL_CHAT_MAX_LENGTH,
   PRIVATE_MESSAGE_MAX_LENGTH,
   type CeremonyConfig,
@@ -60,6 +61,7 @@ export class WeddingHallRoom extends Room<WeddingRoomState> {
   private plazaNextAutoCeremonyAt = Date.now() + 25 * 60 * 1000;
   private bouquetCountdownEndsAt = 0;
   private ceremonyConfig: CeremonyConfig = {};
+  private coupleUpdatedAt = 0;
   private autoCeremonyTriggered = false;
   private scheduledBouquetAt = 0;
   private nextGreetingToggleAt = Date.now() + 5000;
@@ -93,6 +95,7 @@ export class WeddingHallRoom extends Room<WeddingRoomState> {
       this.layout = sceneRecord.layoutData;
     }
     this.ceremonyConfig = wedding.ceremonyConfig ?? {};
+    this.coupleUpdatedAt = Date.parse(wedding.updatedAt);
 
     // Spawn Auto-NPCs (Bride & Groom)
     const gate = this.layout.prefabs.find((p) => p.prefabType === 'GATE_RECEPTION');
@@ -148,7 +151,11 @@ export class WeddingHallRoom extends Room<WeddingRoomState> {
 
     const wedding = await dbRepo.getWeddingById(this.state.weddingId);
     if (!wedding) throw new Error('WEDDING_NOT_FOUND');
-    if (wedding.status === 'EXPIRED_TRIAL' || wedding.status === 'ARCHIVED_2D_FOREVER') {
+    const awaitingActivation = isHallAwaitingActivation(wedding);
+    if (awaitingActivation && (payload.userId !== wedding.ownerId || payload.role !== 'OWNER')) {
+      throw new Error('HALL_AWAITING_PAYMENT');
+    }
+    if (wedding.invitationOnly || (wedding.status === 'EXPIRED_TRIAL' && !awaitingActivation) || wedding.status === 'ARCHIVED_2D_FOREVER') {
       throw new Error(`ROOM_CLOSED:${wedding.status}`);
     }
 
@@ -169,6 +176,21 @@ export class WeddingHallRoom extends Room<WeddingRoomState> {
     const member = await dbRepo.getMember(wedding.id, payload.userId);
     if (member?.moderationStatus === 'BANNED') {
       throw new Error('USER_BANNED');
+    }
+
+    const updatedAt = Date.parse(wedding.updatedAt);
+    if (updatedAt > this.coupleUpdatedAt) {
+      this.coupleUpdatedAt = updatedAt;
+      for (const role of ['BRIDE', 'GROOM'] as const) {
+        const npc = this.state.npcs.get(role);
+        const configuredId = role === 'BRIDE' ? wedding.ceremonyConfig?.bridePersonId : wedding.ceremonyConfig?.groomPersonId;
+        const id = couplePersonId(role, configuredId);
+        if (!npc || npc.personId === id) continue;
+        npc.personId = id;
+        this.state.players.forEach((player) => {
+          if (player.takingOverNpc === role) player.personId = id;
+        });
+      }
     }
 
     return {

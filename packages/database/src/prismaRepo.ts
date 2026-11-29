@@ -41,6 +41,8 @@ import type {
   GiftLedgerRecord,
   GuestbookEntryRecord,
   InvitationRsvpRecord,
+  ManageableMemberRole,
+  ManageableWeddingItem,
   PartnerVoucherRecord,
   PhotoAssetRecord,
   PhotoType,
@@ -318,6 +320,28 @@ export const prismaRepo = {
     return rows.map(mapWedding);
   },
 
+  async listManageableWeddings(userId: string): Promise<ManageableWeddingItem[]> {
+    const rows = await getPrismaClient().wedding.findMany({
+      where: {
+        OR: [
+          { ownerId: userId },
+          { members: { some: { userId, role: { in: ['OWNER', 'BRIDE', 'GROOM', 'MC'] } } } },
+        ],
+      },
+      include: {
+        members: { where: { userId }, select: { role: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return rows.map((row) => ({
+      wedding: mapWedding(row),
+      myRole:
+        row.ownerId === userId
+          ? 'OWNER'
+          : ((row.members[0]?.role as ManageableMemberRole | undefined) ?? 'OWNER'),
+    }));
+  },
+
   async getWeddingBySlug(slug: string): Promise<WeddingRecord | null> {
     const row = await getPrismaClient().wedding.findUnique({ where: { slug } });
     return row ? mapWedding(row) : null;
@@ -349,10 +373,8 @@ export const prismaRepo = {
     const existing = await prisma.wedding.findUnique({ where: { slug: input.slug } });
     if (existing) throw new Error('SLUG_ALREADY_EXISTS');
 
-    const now = new Date();
-    const isTrial = input.tier === 'TRIAL_24H' && !input.invitationOnly;
     const weddingDate = new Date(input.weddingDate);
-    const archiveAt = isTrial || input.invitationOnly
+    const archiveAt = input.tier === 'TRIAL_24H' || input.invitationOnly
       ? null
       : new Date(weddingDate.getTime() + 7 * 24 * 60 * 60 * 1000);
     const tpl = STARTER_TEMPLATES[input.templateId] ?? STARTER_TEMPLATES.luxury_ballroom;
@@ -366,9 +388,8 @@ export const prismaRepo = {
           groomName: input.groomName,
           ownerId: input.ownerId,
           tier: input.tier,
-          status: isTrial ? 'TRIAL_ACTIVE' : 'DRAFT',
+          status: 'DRAFT',
           weddingDate,
-          trialExpiresAt: isTrial ? new Date(now.getTime() + 24 * 60 * 60 * 1000) : null,
           archiveAt,
           maxConcurrentUsers: TIER_CATALOG[input.tier].maxCcu,
           invitationOnly: Boolean(input.invitationOnly),
@@ -1013,7 +1034,7 @@ export const prismaRepo = {
     if (due.length === 0) return [];
     const ids = due.map((d) => d.id);
     await prisma.wedding.updateMany({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, status: 'TRIAL_ACTIVE', trialExpiresAt: { lte: now } },
       data: { status: 'EXPIRED_TRIAL' },
     });
     return ids;

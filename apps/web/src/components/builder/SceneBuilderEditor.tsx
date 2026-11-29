@@ -21,7 +21,7 @@ interface SceneBuilderEditorProps {
   slug: string;
   initialLayout: SceneLayoutDocument;
   onSaved?: (layout: SceneLayoutDocument) => void;
-  /** Opens the dashboard's "Setup Phòng Cưới" tab, where each photo spot gets its picture */
+  /** Opens the dashboard's room setup for the couple and photo spots */
   onOpenPhotoSetup?: () => void;
 }
 
@@ -388,13 +388,12 @@ export const SceneBuilderEditor: React.FC<SceneBuilderEditorProps> = ({
         {onOpenPhotoSetup && (
           <div className="rounded-3xl border border-sky-200 bg-sky-50/60 p-4 shadow-sm">
             <h4 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <ImageIcon className="h-4 w-4 text-sky-600" aria-hidden="true" /> Ảnh cưới trong sảnh
+              <ImageIcon className="h-4 w-4 text-sky-600" aria-hidden="true" /> Nhân vật &amp; ảnh cưới
             </h4>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              Màn hình sân khấu, bảng chào ở cổng và {photoStandNo.size} giá ảnh (ô xanh có số) hiện ảnh từ album
-              cưới. Tải ảnh lên và chọn ảnh cho từng chỗ ở tab Setup Phòng Cưới.
+              Xem trước cô dâu chú rể hoặc đặt ảnh lên sân khấu, cổng chào và {photoStandNo.size} giá ảnh.
             </p>
-            {photoSetupButton('Chọn ảnh cho sảnh')}
+            {photoSetupButton('Chọn nhân vật và ảnh')}
           </div>
         )}
 

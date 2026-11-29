@@ -3,7 +3,33 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { applyWalkthroughArtwork } from './walkthroughArtMaterial';
+import { WALKTHROUGH_SCENERY } from './walkthroughScenery';
 import type { FrameStyle3D, Walkthrough3DTheme } from './themes3d';
+
+const EASEL_TIMBER: {
+  size: [number, number, number];
+  position: [number, number, number];
+  angles: [number, number, number];
+  roughness: number;
+}[] = [
+  { size: [0.052, 2.26, 0.052], position: [-0.31, 1.08, -0.08], angles: [-0.06, 0, -0.14], roughness: 0.72 },
+  { size: [0.052, 2.26, 0.052], position: [0.31, 1.08, -0.08], angles: [-0.06, 0, 0.14], roughness: 0.72 },
+  { size: [0.05, 2.18, 0.05], position: [0, 1.02, -0.4], angles: [-0.26, 0, 0], roughness: 0.82 },
+  { size: [0.058, 2.18, 0.045], position: [0, 1.2, -0.07], angles: [-0.06, 0, 0], roughness: 0.75 },
+  { size: [0.74, 0.045, 0.045], position: [0, 0.42, -0.02], angles: [0, 0, 0], roughness: 0.75 },
+  { size: [1.08, 0.055, 0.1], position: [0, 0.78, 0.09], angles: [0, 0, 0], roughness: 0.55 },
+];
+
+const mergedEaselTimber = (() => {
+  const pieces = EASEL_TIMBER.map(({ size, position, angles }) =>
+    new THREE.BoxGeometry(...size).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...angles))).translate(...position),
+  );
+  const geometry = mergeGeometries(pieces);
+  pieces.forEach((piece) => piece.dispose());
+  return geometry;
+})();
 
 /**
  * 8 Distinct 3D Easel & Photo Frame Architectures!
@@ -18,6 +44,7 @@ export function ThemedEaselFrame3D({
   frameStyle = 'imperial-gold',
   accentGold = '#d4ad63',
   accentColor = '#9e1928',
+  compactSupports = false,
   onSelect,
 }: {
   position: [number, number, number];
@@ -27,6 +54,7 @@ export function ThemedEaselFrame3D({
   frameStyle?: FrameStyle3D;
   accentGold?: string;
   accentColor?: string;
+  compactSupports?: boolean;
   onSelect?: () => void;
 }) {
   const floatRef = useRef<THREE.Group>(null);
@@ -108,33 +136,21 @@ export function ThemedEaselFrame3D({
             <meshStandardMaterial color="#5c3d22" roughness={0.8} />
           </mesh>
         </group>
+      ) : compactSupports && mergedEaselTimber && frameStyle !== 'lacquer-sonmai' ? (
+        <mesh geometry={mergedEaselTimber}>
+          <meshStandardMaterial color={woodColor} roughness={0.72} />
+        </mesh>
       ) : (
         <group>
-          {/* Backward-leaning tripod legs safely behind artwork */}
-          <mesh position={[-0.31, 1.08, -0.08]} rotation={[-0.06, 0, -0.14]}>
-            <boxGeometry args={[0.052, 2.26, 0.052]} />
-            <meshStandardMaterial color={woodColor} roughness={0.72} />
-          </mesh>
-          <mesh position={[0.31, 1.08, -0.08]} rotation={[-0.06, 0, 0.14]}>
-            <boxGeometry args={[0.052, 2.26, 0.052]} />
-            <meshStandardMaterial color={woodColor} roughness={0.72} />
-          </mesh>
-          <mesh position={[0, 1.02, -0.4]} rotation={[-0.26, 0, 0]}>
-            <boxGeometry args={[0.05, 2.18, 0.05]} />
-            <meshStandardMaterial color={woodColor} roughness={0.82} />
-          </mesh>
-          <mesh position={[0, 1.2, -0.07]} rotation={[-0.06, 0, 0]}>
-            <boxGeometry args={[0.058, 2.18, 0.045]} />
-            <meshStandardMaterial color={woodColor} roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 0.42, -0.02]}>
-            <boxGeometry args={[0.74, 0.045, 0.045]} />
-            <meshStandardMaterial color={woodColor} roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 0.78, 0.09]}>
-            <boxGeometry args={[1.08, 0.055, 0.1]} />
-            <meshStandardMaterial color={frameStyle === 'lacquer-sonmai' ? accentGold : woodColor} roughness={0.55} />
-          </mesh>
+          {EASEL_TIMBER.map(({ size, position: at, angles, roughness }, index) => (
+            <mesh key={index} position={at} rotation={angles}>
+              <boxGeometry args={size} />
+              <meshStandardMaterial
+                color={index === EASEL_TIMBER.length - 1 && frameStyle === 'lacquer-sonmai' ? accentGold : woodColor}
+                roughness={roughness}
+              />
+            </mesh>
+          ))}
         </group>
       )}
 
@@ -272,39 +288,40 @@ export function LayoutArchitectureExtras({
   islandPositions,
   alcoveZList,
   rotundaCenterZ,
+  groundArtwork,
+  islandArtwork,
 }: {
   theme: Walkthrough3DTheme;
   islandPositions: Array<[number, number, number]>;
   alcoveZList: number[];
   rotundaCenterZ: number;
+  groundArtwork: THREE.Texture | null;
+  islandArtwork: THREE.Texture | null;
 }) {
   const layout = theme.galleryLayout;
+  const celestial = WALKTHROUGH_SCENERY[theme.id] === 'celestial';
+  const plaza = useMemo(() => layout === 'rotunda-circle' ? applyWalkthroughArtwork(
+    new THREE.MeshStandardMaterial({ color: theme.groundColor, roughness: 0.85 }),
+    groundArtwork, { scale: 0.59, strength: 0.79, colorMix: 0.31 },
+  ) : null, [groundArtwork, layout, theme.groundColor]);
+  const island = useMemo(() => layout === 'floating-archipelago' ? applyWalkthroughArtwork(
+    new THREE.MeshStandardMaterial({ color: celestial ? '#645987' : '#eedbea', roughness: 0.84 }),
+    islandArtwork, { scale: 0.78, strength: 0.78, colorMix: 0.39 },
+  ) : null, [celestial, islandArtwork, layout]);
+  useEffect(() => () => plaza?.dispose(), [plaza]);
+  useEffect(() => () => island?.dispose(), [island]);
 
   return (
     <group>
-      {/* Circular Rotunda Centerpiece + Plaza Ring */}
-      {layout === 'rotunda-circle' && (
+      {/* Low plaza beneath the walkway, leaving its centre clear. */}
+      {plaza && (
         <group position={[0, 0, rotundaCenterZ]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]} material={plaza}>
             <circleGeometry args={[5.8, 40]} />
-            <meshStandardMaterial color="#efeae0" roughness={0.85} />
           </mesh>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
-            <ringGeometry args={[5.55, 5.75, 40]} />
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
+            <ringGeometry args={[5.55, 5.71, 40]} />
             <meshBasicMaterial color={theme.accentGold} side={THREE.DoubleSide} toneMapped={false} />
-          </mesh>
-          {/* Sculptural Fountain / Glowing Centerpiece */}
-          <mesh position={[0, 0.24, 0]}>
-            <cylinderGeometry args={[1.05, 1.18, 0.44, 24]} />
-            <meshStandardMaterial color="#f8f5ef" roughness={0.45} />
-          </mesh>
-          <mesh position={[0, 0.85, 0]}>
-            <cylinderGeometry args={[0.22, 0.3, 1.1, 16]} />
-            <meshStandardMaterial color={theme.accentGold} roughness={0.35} metalness={0.4} />
-          </mesh>
-          <mesh position={[0, 1.55, 0]}>
-            <sphereGeometry args={[0.42, 16, 16]} />
-            <meshBasicMaterial color={theme.accentGold} toneMapped={false} />
           </mesh>
         </group>
       )}
@@ -319,12 +336,11 @@ export function LayoutArchitectureExtras({
         ))}
 
       {/* Floating Archipelago Cloud/Crystal Plinths beneath each station */}
-      {layout === 'floating-archipelago' &&
+      {island &&
         islandPositions.map(([ix, iy, iz], idx) => (
           <group key={idx} position={[ix, iy - 0.16, iz]}>
-            <mesh scale={[1.35, 0.32, 1.35]}>
+            <mesh scale={[1.35, 0.32, 1.35]} material={island}>
               <dodecahedronGeometry args={[1.15, 1]} />
-              <meshStandardMaterial color="#f5ecf8" roughness={0.75} />
             </mesh>
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.19, 0]}>
               <ringGeometry args={[1.12, 1.22, 24]} />

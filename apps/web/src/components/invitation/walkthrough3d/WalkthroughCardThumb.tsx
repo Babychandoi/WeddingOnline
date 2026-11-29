@@ -3,6 +3,8 @@
 import React from 'react';
 import type { Walkthrough3DTemplateId } from '@dco/shared';
 import { CAMERA_FLIGHT_LABELS, formatWalkthroughDate, walkthrough3DTheme } from './themes3d';
+import { WALKTHROUGH_ROUTES } from './walkthroughRoute';
+import { HOI_AN_DIORAMA_IMAGE, HOI_AN_DIORAMA_TEMPLATE } from './hoianArtwork';
 
 /**
  * Pure HTML/CSS/SVG miniature composition of Frame 1 (sky + entrance gate + walkway + couple standee)
@@ -14,28 +16,37 @@ export function WalkthroughCardThumb({
   bride,
   date,
   coupleCutoutUrl,
+  showCameraStyle = true,
 }: {
   templateId: Walkthrough3DTemplateId;
   groom: string;
   bride: string;
   date: string;
   coupleCutoutUrl?: string;
+  showCameraStyle?: boolean;
 }) {
   const t = walkthrough3DTheme(templateId);
+  if (templateId === HOI_AN_DIORAMA_TEMPLATE) {
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-[#111f25] text-[#fff3da]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={HOI_AN_DIORAMA_IMAGE} alt="" width={1536} height={1024} loading="lazy" className="absolute inset-0 h-full w-full object-cover object-[67%_center]" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#101e25] via-transparent to-[#101e25]/40" />
+        <div className="absolute inset-x-2 bottom-[8%] text-center">
+          <p className="text-[clamp(.85rem,2.2vw,1.7rem)] leading-tight" style={{ fontFamily: 'var(--f-viaoda), Georgia, serif' }}>
+            {bride} <span className="text-[#f4ce88]">&amp;</span> {groom}
+          </p>
+          <p className="mt-1.5 text-[9px] text-[#ffe5af]">{formatWalkthroughDate(date)}</p>
+        </div>
+      </div>
+    );
+  }
   const standeeSrc = coupleCutoutUrl || `/invitation-3d/standees/standee-${t.standee}.webp`;
-  const pathBg =
-    t.pathStyle === 'red-carpet' || t.pathStyle === 'brick-red-carpet'
-      ? 'linear-gradient(180deg, #9d1620 0%, #6d0d15 100%)'
-      : t.pathStyle === 'royal-blue-carpet' || t.pathStyle === 'starlight-glass'
-        ? 'linear-gradient(180deg, #324a8f 0%, #1d2c5e 100%)'
-        : t.pathStyle === 'cloud-aisle' || t.pathStyle === 'marble-gold'
-          ? 'linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(244,236,225,0.9) 100%)'
-          : t.pathStyle === 'blush-carpet'
-            ? 'linear-gradient(180deg, #fff5f8 0%, #f5d8e2 100%)'
-            : t.pathStyle === 'sand-aisle'
-              ? 'linear-gradient(180deg, #faf3e6 0%, #dfc298 100%)'
-              : 'linear-gradient(180deg, #8b6a4e 0%, #5b422d 100%)';
-
+  const [surface, pathColor] = WALKTHROUGH_ROUTES[templateId];
+  const shading = 'linear-gradient(180deg, #ffffff19, #17131a41)';
+  const pathBg = surface === 'planks' || surface === 'brick' || surface === 'pavers'
+    ? `${shading}, repeating-linear-gradient(0deg, #29202145 0 1px, transparent 1px 5px), ${pathColor}`
+    : `${shading}, ${pathColor}`;
   return (
     <div
       className="relative h-full w-full overflow-hidden select-none"
@@ -127,9 +138,11 @@ export function WalkthroughCardThumb({
       </div>
 
       {/* Camera choreography indicator pill */}
-      <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[8.5px] font-bold tracking-wide text-amber-100 backdrop-blur-sm ring-1 ring-white/25">
-        ✨ {CAMERA_FLIGHT_LABELS[t.cameraStyle]}
-      </span>
+      {showCameraStyle && (
+        <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[8.5px] font-bold tracking-wide text-amber-100 backdrop-blur-sm ring-1 ring-white/25">
+          ✨ {CAMERA_FLIGHT_LABELS[t.cameraStyle]}
+        </span>
+      )}
     </div>
   );
 }

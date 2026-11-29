@@ -49,6 +49,8 @@ export interface AvatarRenderProps {
   isSeated?: boolean;
   /** Realistic person (PEOPLE id); '' draws the stylised figure */
   personId?: string;
+  /** Uploaded pre-aligned 512x512 portrait composited over the 3D head atlas */
+  customFaceUrl?: string | null;
   onClick?: () => void;
 }
 
@@ -340,6 +342,7 @@ export const HumanAvatar: React.FC<AvatarRenderProps> = ({
   motionKey,
   isSeated = false,
   personId = '',
+  customFaceUrl,
   onClick,
 }) => {
   const g = geo();
@@ -728,6 +731,7 @@ export const HumanAvatar: React.FC<AvatarRenderProps> = ({
             fallback={stylisedBody}
             attire={outfitId === 'vay_cuoi_trang' ? 'gown' : 'none'}
             priority={isNpc || outfitId === 'vay_cuoi_trang' || outfitId === 'vest_chu_re'}
+            customFaceUrl={customFaceUrl}
           />
       {hasBouquetCrown && (
         <group position={[0, 1.78, 0]} rotation={[Math.PI / 2, 0, 0]}>

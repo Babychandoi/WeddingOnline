@@ -1786,6 +1786,7 @@ const PROCEDURAL_SEEDS: CompactSeed[] = [
     particle: 'stardust-fireworks',
     prop: 'cinema-stanchions',
     plaza: true,
+    water: true,
   },
 
   /* ───────────── 4. RỪNG NÚI & SƯƠNG SỚM (+10) ───────────── */

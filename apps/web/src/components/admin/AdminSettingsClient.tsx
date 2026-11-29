@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Copy, Loader2, Save } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Cloud, Copy, Loader2, Save, ShieldCheck } from 'lucide-react';
 import type { PlatformSettingKey, SettingGroup, SettingView } from '@/lib/platformSettings';
 import { Panel, Pill } from './ui';
 
@@ -29,8 +29,9 @@ const GROUP_COPY: Record<SettingGroup, { title: string; description: string }> =
       'Khách mua pháo hoa để bắn chúc mừng cô dâu chú rể, chuyển khoản vào tài khoản nền tảng ở trên. Pháo hoa bắn ngay khi SePay xác nhận tiền vào.',
   },
   storage: {
-    title: 'Cloudflare R2',
-    description: 'Để trống để lưu ảnh cưới và photobooth trên ổ đĩa máy chủ.',
+    title: 'Cloudflare R2 (Miễn phí 10 GB · 0đ băng thông)',
+    description:
+      'Điền đủ 5 thông số bên dưới để lưu ảnh cưới và Photobooth trực tiếp lên Cloudflare R2 thay vì tốn ổ đĩa VPS. Để trống nếu muốn lưu cục bộ trên máy chủ.',
   },
 };
 
@@ -61,11 +62,48 @@ export const AdminSettingsClient: React.FC<AdminSettingsClientProps> = ({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedCors, setCopiedCors] = useState(false);
+  const [testingR2, setTestingR2] = useState(false);
+  const [r2TestResult, setR2TestResult] = useState<{
+    ok: boolean;
+    message: string;
+    hint?: string;
+  } | null>(null);
 
   // Read after mount so server and client render the same markup
   const [origin, setOrigin] = useState('');
   useEffect(() => setOrigin(window.location.origin), []);
   const sepayWebhookUrl = `${origin}/api/webhooks/sepay`;
+
+  const r2CorsPolicy = useMemo(() => {
+    const allowedOrigin = origin || 'https://poiplegal.online';
+    return JSON.stringify(
+      [
+        {
+          AllowedOrigins: [allowedOrigin],
+          AllowedMethods: ['PUT', 'GET', 'HEAD'],
+          AllowedHeaders: ['content-type'],
+          MaxAgeSeconds: 3600,
+        },
+      ],
+      null,
+      2,
+    );
+  }, [origin]);
+
+  const r2ConfiguredCount = useMemo(() => {
+    const keys: PlatformSettingKey[] = [
+      'R2_ACCOUNT_ID',
+      'R2_ACCESS_KEY_ID',
+      'R2_SECRET_ACCESS_KEY',
+      'R2_BUCKET_NAME',
+      'R2_PUBLIC_CDN_URL',
+    ];
+    return keys.filter((k) => {
+      const s = settings.find((item) => item.key === k);
+      return Boolean(s && s.source !== 'unset' && !s.unreadable);
+    }).length;
+  }, [settings]);
 
   const visible = settings.filter((s) => groups.includes(s.group));
 
@@ -95,6 +133,37 @@ export const AdminSettingsClient: React.FC<AdminSettingsClientProps> = ({
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // clipboard may be blocked
+    }
+  };
+
+  const handleCopyCors = async () => {
+    try {
+      await navigator.clipboard.writeText(r2CorsPolicy);
+      setCopiedCors(true);
+      setTimeout(() => setCopiedCors(false), 2000);
+    } catch {
+      // clipboard may be blocked
+    }
+  };
+
+  const handleTestR2 = async () => {
+    setTestingR2(true);
+    setR2TestResult(null);
+    try {
+      const res = await fetch('/api/admin/settings/test-r2', { method: 'POST' });
+      const data = await res.json();
+      setR2TestResult({
+        ok: Boolean(data.ok),
+        message: data.message || (res.ok ? 'Kết nối R2 thành công.' : 'Kiểm tra R2 thất bại.'),
+        hint: data.hint,
+      });
+    } catch {
+      setR2TestResult({
+        ok: false,
+        message: 'Không gọi được API kiểm tra R2.',
+      });
+    } finally {
+      setTestingR2(false);
     }
   };
 
@@ -156,6 +225,88 @@ export const AdminSettingsClient: React.FC<AdminSettingsClientProps> = ({
 
       {groups.map((group) => (
         <Panel key={group} title={GROUP_COPY[group].title} description={GROUP_COPY[group].description}>
+          {group === 'storage' && (
+            <div className="mb-5 space-y-3 rounded-xl border border-[#EFE2C9] bg-[#FFF8EA] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-amber-950">
+                  <Cloud className="h-4 w-4 text-rose-700" />
+                  <span>
+                    Trạng thái kho ảnh:{' '}
+                    {r2ConfiguredCount === 5
+                      ? 'Đang bật Cloudflare R2 (ảnh mới tải thẳng lên R2)'
+                      : r2ConfiguredCount > 0
+                      ? `Mới điền ${r2ConfiguredCount}/5 mục — vẫn đang lưu cục bộ trên VPS`
+                      : 'Đang lưu cục bộ trên ổ đĩa máy chủ (.local-data/uploads)'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={testingR2 || dirty}
+                  onClick={handleTestR2}
+                  title={dirty ? 'Lưu thay đổi trước khi kiểm tra kết nối R2' : undefined}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5D5B8] bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {testingR2 ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                  )}
+                  {testingR2 ? 'Đang kiểm tra…' : 'Kiểm tra kết nối R2'}
+                </button>
+              </div>
+
+              {r2TestResult && (
+                <div
+                  role="status"
+                  className={`rounded-lg border px-3 py-2 text-xs ${
+                    r2TestResult.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-rose-200 bg-rose-50 text-rose-900'
+                  }`}
+                >
+                  <p className="flex items-center gap-1.5 font-semibold">
+                    {r2TestResult.ok ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    ) : (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    )}
+                    {r2TestResult.message}
+                  </p>
+                  {r2TestResult.hint && <p className="mt-1 opacity-90">{r2TestResult.hint}</p>}
+                </div>
+              )}
+
+              <ol className="list-decimal space-y-1 pl-4 text-xs text-slate-700">
+                <li>
+                  Vào <strong>Cloudflare Dashboard → R2 Object Storage → Create bucket</strong> (gói Free có sẵn 10 GB/tháng &amp; 0đ phí tải ảnh).
+                </li>
+                <li>
+                  Mở <strong>Bucket → Settings → Public access</strong>, bật <strong>Public Development URL</strong> (<code>https://pub-....r2.dev</code>) hoặc gắn <strong>Custom Domain</strong> và dán vào ô <em>Địa chỉ CDN công khai</em>.
+                </li>
+                <li>
+                  Vào <strong>R2 → Manage R2 API Tokens → Create API Token</strong>, cấp quyền <strong>Object Read &amp; Write</strong> cho bucket vừa tạo để lấy <em>Access Key ID</em> &amp; <em>Secret Access Key</em>.
+                </li>
+                <li>
+                  Mở <strong>Bucket → Settings → CORS Policy</strong> và dán đoạn JSON bên dưới để trình duyệt tải ảnh trực tiếp lên R2:
+                </li>
+              </ol>
+
+              <div className="relative">
+                <pre className="overflow-x-auto rounded-lg border border-[#EFE2C9] bg-white p-2.5 pr-24 font-mono text-[11px] leading-relaxed text-slate-800">
+                  {r2CorsPolicy}
+                </pre>
+                <button
+                  type="button"
+                  onClick={handleCopyCors}
+                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md border border-[#E5D5B8] bg-[#FFFDF8] px-2 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-rose-300 hover:text-rose-700"
+                >
+                  {copiedCors ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                  {copiedCors ? 'Đã chép' : 'Sao chép CORS'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {group === 'webhook' && (
             <div className="mb-5 rounded-xl border border-[#EFE2C9] bg-[#FFF8EA] p-3.5">
               <p className="text-[13px] font-medium text-amber-950">

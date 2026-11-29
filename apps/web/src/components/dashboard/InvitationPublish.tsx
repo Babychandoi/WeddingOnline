@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Eye, Loader2, Rocket, X } from 'lucide-react';
 import {
+  INVITATION_2D_TEMPLATES,
   INVITATION_3D_PLANS,
+  INVITATION_3D_TEMPLATES,
   INVITATION_PLANS,
   invitationAccess,
   isWalkthrough3DTemplate,
@@ -125,7 +127,7 @@ export function InvitationPublish({
   const note = access.published
     ? 'Mọi thay đổi khách thấy ngay.'
     : access.needs3dUpgrade
-      ? 'Gói Thiệp 2D hiện tại chỉ mở được 100 mẫu 2D. Mua gói Thiệp 3D (từ 199k/tháng) để phát hành mẫu 3D hoặc chuyển lại về mẫu 2D.'
+      ? `Gói Thiệp 2D hiện tại chỉ mở được ${INVITATION_2D_TEMPLATES.length} mẫu 2D. Mua gói Thiệp 3D (từ 199k/tháng) để phát hành mẫu 3D hoặc chuyển lại về mẫu 2D.`
       : 'Thiết kế thoải mái, mọi thứ tự lưu nháp. Khi ưng ý, bấm Phát hành để gửi thiệp cho khách.';
 
   const chosenPrice = plans.find((p) => p.id === plan)!.priceVnd;
@@ -167,8 +169,8 @@ export function InvitationPublish({
                 {!paid && (
                   <p className="mt-0.5 text-xs text-slate-500">
                     {is3d
-                      ? 'Gói Thiệp 3D mở khóa toàn bộ 100 không gian 3D & 100 mẫu 2D. Gia hạn tự cộng dồn thời gian.'
-                      : 'Gói Thiệp 2D áp dụng cho 100 mẫu thiệp 2D. Gia hạn thì cộng thêm vào thời gian còn lại.'}
+                      ? `Gói Thiệp 3D mở khóa toàn bộ ${INVITATION_3D_TEMPLATES.length} không gian 3D & ${INVITATION_2D_TEMPLATES.length} mẫu 2D. Gia hạn tự cộng dồn thời gian.`
+                      : `Gói Thiệp 2D áp dụng cho ${INVITATION_2D_TEMPLATES.length} mẫu thiệp 2D. Gia hạn thì cộng thêm vào thời gian còn lại.`}
                   </p>
                 )}
               </div>

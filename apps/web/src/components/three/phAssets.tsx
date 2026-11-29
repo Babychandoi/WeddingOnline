@@ -10,13 +10,14 @@
  * already in the scene stays in place.
  */
 
-import React, { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLoader, useThree } from '@react-three/fiber';
 import { Environment } from '@react-three/drei';
 import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { loadGlbCached } from './GlbAssetMesh';
 import { IS_HANDHELD } from './deviceTier';
+import { MobileVenuePreviewContext, preparePreviewShaders } from './mobilePreviewShaders';
 
 export const PH_BASE = '/assets/ph';
 
@@ -215,8 +216,9 @@ export function usePhSurface(kind: PhSurfaceKind, sizeMetres: number, enabled = 
 /** Loads a scanned model once; staggers background foliage/scenery slightly after first frame so initial open is instant */
 export function usePhModel(id: string | null, handheld = false): THREE.Group | null {
   const [scene, setScene] = useState<THREE.Group | null>(null);
+  const proceduralScenery = useContext(MobileVenuePreviewContext) === 'proceduralScenery';
   useEffect(() => {
-    if (!id || (IS_HANDHELD && !handheld)) return;
+    if (!id || proceduralScenery || (IS_HANDHELD && !handheld)) return;
     let alive = true;
     const isHeavyFoliage =
       id.startsWith('island_tree') ||
@@ -237,8 +239,8 @@ export function usePhModel(id: string | null, handheld = false): THREE.Group | n
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [id, handheld]);
-  return scene;
+  }, [id, handheld, proceduralScenery]);
+  return proceduralScenery ? null : scene;
 }
 
 /** Natural height of a model, for scaling it to a real-world size */
@@ -283,11 +285,26 @@ type Part = { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.M
  * instanced mesh per part. With `variants`, the model is a pack of separate pieces (as Poly
  * Haven ships grass and shrub sets): each piece is re-centred and every item uses one of them.
  */
-export function PhScatter({ id, items, height, variants = false, castShadow = true, handheld = false, leafAlphaCutoff }: { id: string; items: ScatterItem[]; height?: number; variants?: boolean; castShadow?: boolean; handheld?: boolean; leafAlphaCutoff?: number }) {
+export function PhScatter({ id, items, height, variants = false, castShadow = true, handheld = false, leafAlphaCutoff, simpleGlass = false }: { id: string; items: ScatterItem[]; height?: number; variants?: boolean; castShadow?: boolean; handheld?: boolean; leafAlphaCutoff?: number; simpleGlass?: boolean }) {
   const src = usePhModel(id, handheld);
+  const mobilePreview = useContext(MobileVenuePreviewContext);
+  const useSimpleGlass = simpleGlass || Boolean(mobilePreview);
   const { parts, ownedMaterials } = useMemo(() => {
     const ownedMaterials = new Map<THREE.Material, THREE.Material>();
-    const asCutout = (material: THREE.Material) => {
+    const prepareMaterial = (material: THREE.Material) => {
+      if (useSimpleGlass && material instanceof THREE.MeshPhysicalMaterial && material.transmission > 0) {
+        const existing = ownedMaterials.get(material);
+        if (existing) return existing;
+        // Use opacity for the same textured glass so it doesn't render the entire hall again.
+        const glass = material.clone();
+        glass.opacity *= 1 - 0.65 * glass.transmission;
+        glass.transmission = 0;
+        glass.transparent = true;
+        glass.depthWrite = false;
+        glass.forceSinglePass = true;
+        ownedMaterials.set(material, glass);
+        return glass;
+      }
       if (leafAlphaCutoff === undefined || !material.transparent) return material;
       const existing = ownedMaterials.get(material);
       if (existing) return existing;
@@ -312,11 +329,11 @@ export function PhScatter({ id, items, height, variants = false, castShadow = tr
         const c = box.getCenter(new THREE.Vector3());
         local.premultiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
       }
-      const material = Array.isArray(m.material) ? m.material.map(asCutout) : asCutout(m.material);
+      const material = Array.isArray(m.material) ? m.material.map(prepareMaterial) : prepareMaterial(m.material);
       parts.push({ geometry: m.geometry, material, local });
     });
     return { parts, ownedMaterials };
-  }, [src, variants, leafAlphaCutoff]);
+  }, [src, variants, leafAlphaCutoff, useSimpleGlass]);
   useEffect(() => () => { ownedMaterials.forEach((material) => material.dispose()); }, [ownedMaterials]);
   const base = useMemo(() => (src && height && !variants ? height / modelHeight(src) : 1), [src, height, variants]);
   const groups = useMemo(() => {
@@ -329,14 +346,22 @@ export function PhScatter({ id, items, height, variants = false, castShadow = tr
   return (
     <group>
       {groups.map((g, i) => (
-        <ScatterPart key={i} part={g.part} items={g.items} base={base} castShadow={castShadow} />
+        <ScatterPart
+          key={i}
+          part={g.part}
+          items={g.items}
+          base={base}
+          castShadow={castShadow}
+          prepareShaders={mobilePreview === 'parallelShaders' || mobilePreview === 'parallelAvatarAttachments'}
+        />
       ))}
     </group>
   );
 }
 
-function ScatterPart({ part, items, base, castShadow }: { part: Part; items: ScatterItem[]; base: number; castShadow: boolean }) {
+function ScatterPart({ part, items, base, castShadow, prepareShaders }: { part: Part; items: ScatterItem[]; base: number; castShadow: boolean; prepareShaders: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
+  const { gl, scene, camera, invalidate } = useThree();
   useLayoutEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
@@ -352,6 +377,20 @@ function ScatterPart({ part, items, base, castShadow }: { part: Part; items: Sca
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }, [items, base, part]);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!prepareShaders || !mesh) return;
+    // Keep the optional scan out of the render pass while its programs link.
+    mesh.visible = false;
+    const cancel = preparePreviewShaders(gl, scene, camera, mesh, () => {
+      mesh.visible = true;
+      invalidate();
+    });
+    return () => {
+      cancel?.();
+      mesh.visible = true;
+    };
+  }, [camera, gl, invalidate, part, prepareShaders, scene]);
   return <instancedMesh ref={ref} args={[part.geometry, part.material, items.length]} castShadow={castShadow} receiveShadow userData={{ noCastShadow: !castShadow }} />;
 }
 

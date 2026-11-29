@@ -13,7 +13,15 @@ function getOAuthStateSecret(): string {
 
 function sanitizeNextPath(rawNext: string | null | undefined): string {
   if (!rawNext || !rawNext.startsWith('/') || rawNext.startsWith('//')) return '/';
-  return rawNext;
+  // Reject control chars & backslashes that browsers / WHATWG URL parsers normalize into external hosts (e.g. `/\evil.com` or `/\t/evil.com`)
+  if (/[\u0000-\u001F\u007F\\]/.test(rawNext)) return '/';
+  try {
+    const parsed = new URL(rawNext, 'https://dco.local');
+    if (parsed.origin !== 'https://dco.local') return '/';
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return '/';
+  }
 }
 
 function signState(nextPath: string, nonce: string): string {

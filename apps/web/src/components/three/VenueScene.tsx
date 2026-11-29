@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, events as createPointerEvents, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Html, OrbitControls, Splat } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsInstance } from 'three-stdlib';
 import * as THREE from 'three';
@@ -39,9 +39,59 @@ import { fabric } from './realMaterials';
 import { FpsGuard, PostFX, RendererSetup, ShadowCasters, VenueAtmosphere, bloomStrength } from './venueAtmosphere';
 import { GardenAltar, GardenCeremony } from './GardenCeremony';
 import { GARDEN_VENUE } from './gardenReference';
+import { IS_HANDHELD } from './deviceTier';
+import { MobileVenuePreviewContext, type MobileVenuePreviewMode } from './mobilePreviewShaders';
+import { weddingPhotoWalkPace } from './weddingPhotoRig';
 
 /** In-scene HTML labels and buttons are hidden in the non-interactive venue preview */
 const SceneLabelsContext = createContext(true);
+const MOBILE_PREVIEWS_WITH_LIGHT_AVATARS = new Set(['vn_hoi_an', 'vn_ha_long_cruise']);
+const COMPACT_MOBILE_PREVIEWS = new Set(['id_java', 'pf_bora_bora', 'in_mandap', ...MOBILE_PREVIEWS_WITH_LIGHT_AVATARS]);
+const MOBILE_PREVIEW_MODES = new Map<string, MobileVenuePreviewMode>([
+  ['vn_ha_long_cruise', 'parallelShaders'],
+  ['kr_hanok', 'parallelShaders'],
+  ['tn_sidi_bou_said', 'parallelShaders'],
+  ['vn_hoi_an', 'proceduralScenery'],
+  ['it_tuscany', 'parallelAvatarAttachments'],
+]);
+
+// The public preview only needs the orbit controls. Skip per-pointer scene picking.
+const previewEvents: typeof createPointerEvents = (store) => ({
+  ...createPointerEvents(store),
+  enabled: false,
+  handlers: undefined,
+});
+
+function WarmPreviewRender() {
+  const pending = useRef(false);
+  useEffect(() => {
+    pending.current = true;
+  }, []);
+
+  useFrame(({ gl, scene, camera }) => {
+    if (!pending.current) return;
+    pending.current = false;
+    // Use the real output color and lighting settings, with just one pixel of raster work.
+    // Submit off-camera props too so the first drag doesn't have to prepare their materials.
+    const viewport = gl.getViewport(new THREE.Vector4());
+    const culled: THREE.Object3D[] = [];
+    scene.traverseVisible((object) => {
+      if (object.frustumCulled && (object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line)) {
+        culled.push(object);
+        object.frustumCulled = false;
+      }
+    });
+    try {
+      gl.setViewport(0, 0, 1, 1);
+      gl.render(scene, camera);
+    } finally {
+      gl.setViewport(viewport);
+      for (const object of culled) object.frustumCulled = true;
+    }
+  }, -0.5);
+
+  return null;
+}
 
 class SceneCanvasBoundary extends React.Component<
   { children: React.ReactNode; bg: string },
@@ -161,12 +211,15 @@ interface VenueSceneProps {
    * with the camera orbiting the hall; previewAutoRotate=false holds a still frame.
    */
   mode?: 'play' | 'preview';
+  publicPreview?: boolean;
   previewAutoRotate?: boolean;
   photoComposition?: boolean;
   /** Preview camera override (close-up stills) */
   previewCamera?: { position: [number, number, number]; target: [number, number, number] };
   /** Optional 3D Gaussian Splatting (.splat) environment URL */
   splatUrl?: string;
+  /** Uploaded pre-aligned 512x512 portraits for Bride / Groom 3D face swap */
+  coupleFaces?: { brideFaceUrl?: string | null; groomFaceUrl?: string | null };
 }
 
 type AuditVector = [number, number, number];
@@ -281,6 +334,9 @@ const CameraRigAndController: React.FC<{
     const preShowOffset = useRef<THREE.Vector3 | null>(null);
     const wantTarget = useMemo(() => new THREE.Vector3(), []);
     const wantCam = useMemo(() => new THREE.Vector3(), []);
+    const weddingPace = weddingPhotoWalkPace(localPlayer?.personId);
+    const speed = weddingPace ?? 4.8;
+    const cameraMinDistance = weddingPace ? 1.8 : enclosed ? 2.4 : 4.5;
 
     useEffect(() => {
       if (!localPlayer) return;
@@ -367,7 +423,6 @@ const CameraRigAndController: React.FC<{
       if (keys.current.has('a') || keys.current.has('arrowleft')) vx -= 1;
       if (keys.current.has('d') || keys.current.has('arrowright')) vx += 1;
 
-      const speed = 4.8;
       let isMoving = false;
       const prevX = localPosRef.current.x;
       const prevZ = localPosRef.current.z;
@@ -471,7 +526,7 @@ const CameraRigAndController: React.FC<{
             camera.position.copy(wantCam);
             preShowOffset.current = null;
             controlsRef.current.maxPolarAngle = Math.PI * 0.44;
-            controlsRef.current.minDistance = enclosed ? 2.4 : 4.5;
+            controlsRef.current.minDistance = cameraMinDistance;
           }
         }
         if (focus?.active || preShowOffset.current) {
@@ -498,7 +553,7 @@ const CameraRigAndController: React.FC<{
         enablePan={false}
         enableDamping
         dampingFactor={0.09}
-        minDistance={enclosed ? 2.4 : 4.5}
+        minDistance={cameraMinDistance}
         maxDistance={enclosed ? 13 : 21}
         minPolarAngle={Math.PI * (enclosed ? 0.37 : 0.16)}
         maxPolarAngle={Math.PI * 0.44}
@@ -551,7 +606,10 @@ const AmbientPetals: React.FC<{ lowQuality: boolean; templateId: string }> = ({
   );
 };
 
-const PhotoCanvasPlane: React.FC<{ url?: string; width?: number; height?: number; glow?: boolean }> = ({ url, width = 0.78, height = 0.96, glow = false }) => {
+const PhotoCanvasPlane: React.FC<{ url?: string; width?: number; height?: number; glow?: boolean; uploadOnLoad?: boolean }> = ({
+  url, width = 0.78, height = 0.96, glow = false, uploadOnLoad = false,
+}) => {
+  const gl = useThree((state) => state.gl);
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
 
   useEffect(() => {
@@ -585,6 +643,8 @@ const PhotoCanvasPlane: React.FC<{ url?: string; width?: number; height?: number
           }
         }
         loadedTex = tex;
+        // The frame may be off-camera when this photo arrives. Upload before it enters the view.
+        if (uploadOnLoad) gl.initTexture(tex);
         setTexture(tex);
       },
       undefined,
@@ -596,7 +656,7 @@ const PhotoCanvasPlane: React.FC<{ url?: string; width?: number; height?: number
       active = false;
       loadedTex?.dispose();
     };
-  }, [url, width, height]);
+  }, [gl, url, width, height, uploadOnLoad]);
 
   return (
     // A printed photo behind the frame's window: lit like paper, with a faint satin sheen
@@ -792,6 +852,7 @@ const PrefabMesh: React.FC<{
   photos: PhotoAssetRecord[];
   photoIndexMap: Map<string, number>;
   players: RemotePlayerView[];
+  uploadPhotosOnLoad: boolean;
   onSitSeat: (tableNo: number, seatIndex: number) => void;
   onOpenGuestbook: () => void;
   onOpenGiftBox: () => void;
@@ -804,6 +865,7 @@ const PrefabMesh: React.FC<{
   photos,
   photoIndexMap,
   players,
+  uploadPhotosOnLoad,
   onSitSeat,
   onOpenGuestbook,
   onOpenGiftBox,
@@ -829,7 +891,7 @@ const PrefabMesh: React.FC<{
           <GardenAltar>
             {screen && (
               <group position={[0, 1.72, -0.49]}>
-                <PhotoCanvasPlane url={screen.publicUrl} width={2.38} height={1.32} />
+                <PhotoCanvasPlane url={screen.publicUrl} width={2.38} height={1.32} uploadOnLoad={uploadPhotosOnLoad} />
               </group>
             )}
             <SceneLabel position={[0, screen ? 2.04 : 0.89, 0.92]} center distanceFactor={14}>
@@ -876,7 +938,7 @@ const PrefabMesh: React.FC<{
             {screen ? (
               // The couple's photo on the LED wall
               <group position={[0, 0, 0.053]}>
-                <PhotoCanvasPlane url={screen.publicUrl} width={4.2} height={2.08} glow />
+                <PhotoCanvasPlane url={screen.publicUrl} width={4.2} height={2.08} glow uploadOnLoad={uploadPhotosOnLoad} />
               </group>
             ) : (
               // Switched-off LED wall: near-black glass that still mirrors the room
@@ -982,7 +1044,7 @@ const PrefabMesh: React.FC<{
                 {/* Welcome board: a large portrait print on an easel */}
                 <group scale={1.3}>
                   <EaselFrame>
-                    <PhotoCanvasPlane url={welcome.photo.publicUrl} />
+                    <PhotoCanvasPlane url={welcome.photo.publicUrl} uploadOnLoad={uploadPhotosOnLoad} />
                   </EaselFrame>
                 </group>
                 <SceneLabel position={[0, 2.2, 0]} center>
@@ -1134,7 +1196,7 @@ const PrefabMesh: React.FC<{
           }}
         >
           <EaselFrame>
-            <PhotoCanvasPlane url={photo?.publicUrl} />
+            <PhotoCanvasPlane url={photo?.publicUrl} uploadOnLoad={uploadPhotosOnLoad} />
           </EaselFrame>
           <SceneLabel position={[0, 1.72, 0]} center>
             <button
@@ -1171,9 +1233,18 @@ const PrefabMesh: React.FC<{
 export const VenueScene: React.FC<VenueSceneProps> = (props) => {
   const { layout, tier, photos, localSessionId, players, npcs, bouquet, activeRitual, giftBurstKey, waypointTarget } =
     props;
+  const isPreview = props.mode === 'preview';
+  const publicPreview = isPreview && props.publicPreview === true;
+  const lightMobilePreview = publicPreview && IS_HANDHELD;
+  const mobilePreviewMode = lightMobilePreview && (MOBILE_PREVIEW_MODES.get(layout.templateId) ?? 'standard');
+  const compactMobilePreview = lightMobilePreview && COMPACT_MOBILE_PREVIEWS.has(layout.templateId);
+  const useStylizedPreviewAvatars = lightMobilePreview && MOBILE_PREVIEWS_WITH_LIGHT_AVATARS.has(layout.templateId);
   const [autoLowQuality, setAutoLowQuality] = useState(false);
   const [qualityPreset, setQualityPreset] = useState<'auto' | 'high' | 'low'>('auto');
-  const lowQuality = qualityPreset === 'low' ? true : qualityPreset === 'high' ? false : autoLowQuality;
+  const lowQuality = lightMobilePreview || (qualityPreset === 'auto' ? autoLowQuality : qualityPreset === 'low');
+  const previewPlayers = lightMobilePreview
+    ? players.filter((_, index) => index % (compactMobilePreview ? 3 : 2) === 0)
+    : players;
   const [clickMarker, setClickMarker] = useState<{ x: number; z: number } | null>(null);
   const targetPath = useRef<Array<{ x: number; z: number }>>([]);
   const localPosRef = useRef({
@@ -1191,26 +1262,32 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
     const c = st ? getPrefabCenterWorld(st) : { x: 0, z: -12 };
     return { x: c.x, z: c.z, rotY: st ? (st.rotationDeg * Math.PI) / 180 : 0 };
   }, [layout.prefabs]);
-  const isPreview = props.mode === 'preview';
   const photoComposition = isPreview && theme.id === GARDEN_VENUE && props.photoComposition === true;
   const photoHall = getPhotoHallProfile(theme.id);
   const terrainFloor = Boolean(photoHall?.terrain && ['grass', 'sand', 'snow'].includes(photoHall.floor));
   const enclosed = photoHall?.architecture === 'ballroom';
   const previewOrbit = useRef<OrbitControlsInstance>(null);
   const boundPreview = enclosed && !props.previewCamera;
-  const keepPreviewInside = useCallback(() => {
+  const belowCanopy = publicPreview && !props.previewCamera && theme.kits.c === 'drapes';
+  const keepPreviewInBounds = useCallback(() => {
     const controls = previewOrbit.current;
-    if (!boundPreview || !controls) return;
+    if ((!boundPreview && !belowCanopy) || !controls) return;
     const { target, object } = controls;
-    target.x = THREE.MathUtils.clamp(target.x, -14.7, 14.7);
-    target.y = THREE.MathUtils.clamp(target.y, 0.65, 6.5);
-    target.z = THREE.MathUtils.clamp(target.z, -14.7, 14.7);
-    constrainHallCamera(object.position, target);
+    if (boundPreview) {
+      target.x = THREE.MathUtils.clamp(target.x, -14.7, 14.7);
+      target.y = THREE.MathUtils.clamp(target.y, 0.65, 6.5);
+      target.z = THREE.MathUtils.clamp(target.z, -14.7, 14.7);
+      constrainHallCamera(object.position, target);
+    }
+    if (belowCanopy) {
+      // The lowest edge of the shared drape kit is just under 5m.
+      object.position.y = THREE.MathUtils.clamp(object.position.y, 0.85, 4.5);
+    }
     object.lookAt(target);
-  }, [boundPreview]);
+  }, [belowCanopy, boundPreview]);
   const indoorPreview = theme.mood === 'indoor';
   const previewPosition: [number, number, number] = props.previewCamera?.position ?? (
-    enclosed ? [4.7, 4.55, 12.5] : photoHall ? [10.5, 8.6, 22.4] : indoorPreview ? [5.8, 4.8, 18.2] : [13, 9.5, 23]
+    enclosed ? [4.7, belowCanopy ? 4.15 : 4.55, 12.5] : belowCanopy ? [8.2, 4.15, 20] : photoHall ? [10.5, 8.6, 22.4] : indoorPreview ? [5.8, 4.8, 18.2] : [13, 9.5, 23]
   );
   const previewTarget: [number, number, number] = props.previewCamera?.target ?? (enclosed ? [0, 2.6, -0.5] : indoorPreview ? [0, 2.0, -4.8] : [0, 2.5, -5]);
 
@@ -1265,16 +1342,19 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
     <div className="relative h-full w-full">
       <SceneCanvasBoundary bg={theme.colors.s}>
         <SceneLabelsContext.Provider value={!isPreview}>
+          <MobileVenuePreviewContext.Provider value={mobilePreviewMode}>
           <Canvas
+            events={publicPreview ? previewEvents : undefined}
+            style={publicPreview ? { touchAction: 'none' } : undefined}
             shadows={lowQuality ? false : qualityPreset === 'high' ? 'soft' : true}
-            dpr={lowQuality ? 1 : qualityPreset === 'high' ? [1, 1.75] : [1, 1.25]}
+            dpr={compactMobilePreview ? 0.85 : lowQuality ? 1 : qualityPreset === 'high' ? [1, 1.75] : [1, 1.25]}
             camera={{
               position: isPreview ? previewPosition : [0, 8.5, 17.5],
               fov: photoComposition ? 36 : 50,
               near: 0.1,
               far: 2000,
             }}
-            gl={{ preserveDrawingBuffer: true, antialias: !lowQuality, powerPreference: 'high-performance' }}
+            gl={{ preserveDrawingBuffer: !lightMobilePreview, antialias: !lowQuality, powerPreference: 'high-performance' }}
             fallback={
               <div className="grid h-full w-full place-items-center px-6 text-center text-sm text-white/90" style={{ backgroundColor: theme.colors.s }}>
                 Thiết bị này chưa hỗ trợ WebGL để hiển thị sảnh cưới 3D.
@@ -1283,6 +1363,7 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
           >
           {/* Sky, sun with soft shadows, fill and image-based light */}
           <RendererSetup exposure={(photoHall ? photoHall.light === 'night' || photoHall.light === 'twilight' : theme.mood === 'night') ? 1.15 : 1.05} />
+          {lightMobilePreview && <WarmPreviewRender />}
           {/* Run CameraRigAndController FIRST before all PrefabMesh & HumanAvatar so every 3D mesh and <Html> label projects with the exact same frame's camera matrix */}
           {!isPreview && (
             <CameraRigAndController
@@ -1305,7 +1386,7 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
             <PostFX strength={photoComposition ? 0.12 : bloomStrength(theme, photoHall)} ambientOcclusion={!photoComposition && qualityPreset === 'high'} />
           )}
           {/* Monitor FPS in live hall and auto-preview so slower GPUs drop to light mode automatically */}
-          {qualityPreset === 'auto' && !(isPreview && props.previewAutoRotate === false) && <FpsGuard onLowFps={setAutoLowQuality} />}
+          {!lightMobilePreview && qualityPreset === 'auto' && !(isPreview && props.previewAutoRotate === false) && <FpsGuard onLowFps={setAutoLowQuality} />}
           {isPreview && props.previewAutoRotate === false && <FrameProbe orbit={previewOrbit} />}
 
           <VenueEnvironment theme={theme} photoComposition={photoComposition} reference={photoHall} />
@@ -1313,14 +1394,14 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
           {photoComposition ? <><GardenCameraFraming /><GardenCeremony /></> : <AmbientPetals lowQuality={lowQuality} templateId={layout.templateId} />}
 
           {/* Keep furniture grounded if Auto drops the live shadow map. This map bakes once. */}
-          {!photoComposition && (!lowQuality || (photoHall && qualityPreset === 'auto')) && (
+          {!photoComposition && !compactMobilePreview && (!lowQuality || (photoHall && qualityPreset === 'auto')) && (
             <ContactShadows
               position={[0, 0.004, 0]}
               opacity={theme.mood === 'night' || theme.mood === 'indoor' ? 0.48 : 0.36}
               scale={32}
               blur={1.9}
               far={4.2}
-              resolution={photoHall && qualityPreset === 'auto' ? 128 : 256}
+              resolution={lightMobilePreview ? 96 : photoHall && qualityPreset === 'auto' ? 128 : 256}
               color={theme.mood === 'night' ? '#09080c' : '#261e18'}
               frames={1}
             />
@@ -1360,6 +1441,7 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
               photos={photos}
               photoIndexMap={photoIndexMap}
               players={players}
+              uploadPhotosOnLoad={lightMobilePreview}
               onSitSeat={props.onSitSeat}
               onOpenGuestbook={props.onOpenGuestbook}
               onOpenGiftBox={props.onOpenGiftBox}
@@ -1377,7 +1459,14 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
                 id={npc.npcId}
                 displayName={npc.displayName}
                 outfitId={npc.outfitId}
-                personId={npc.personId}
+                personId={useStylizedPreviewAvatars ? undefined : npc.personId}
+                customFaceUrl={
+                  npc.npcId === 'BRIDE'
+                    ? props.coupleFaces?.brideFaceUrl
+                    : npc.npcId === 'GROOM'
+                    ? props.coupleFaces?.groomFaceUrl
+                    : undefined
+                }
                 hairId={npc.npcId === 'BRIDE' ? 'hair_4' : 'hair_2'}
                 hairColor="#1f2937"
                 targetX={npc.x}
@@ -1393,10 +1482,16 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
             ))}
 
           {/* Live Multiplayer Avatars */}
-          {players.map((p) => {
+          {previewPlayers.map((p) => {
             const dist = localPlayer ? Math.hypot(p.x - localPlayer.x, p.z - localPlayer.z) : 0;
             const showLabel = !isPreview && (!lowQuality || dist <= 18);
             const isMe = p.sessionId === localSessionId;
+            const playerFaceUrl =
+              p.takingOverNpc === 'BRIDE' || p.role === 'BRIDE'
+                ? props.coupleFaces?.brideFaceUrl
+                : p.takingOverNpc === 'GROOM' || p.role === 'GROOM'
+                ? props.coupleFaces?.groomFaceUrl
+                : undefined;
             return (
               <HumanAvatar
                 key={p.sessionId}
@@ -1407,7 +1502,8 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
                 outfitId={p.outfitId}
                 hairId={p.hairId}
                 hairColor={p.hairColor}
-                personId={p.personId}
+                personId={useStylizedPreviewAvatars ? undefined : p.personId}
+                customFaceUrl={playerFaceUrl}
                 targetX={p.x}
                 targetZ={p.z}
                 targetRotY={p.rotY}
@@ -1444,22 +1540,23 @@ export const VenueScene: React.FC<VenueSceneProps> = (props) => {
             <OrbitControls
               ref={previewOrbit}
               target={previewTarget}
-              enablePan={Boolean(photoHall)}
-              zoomToCursor={Boolean(photoHall)}
+              enablePan={Boolean(photoHall) && !belowCanopy}
+              zoomToCursor={Boolean(photoHall) && !belowCanopy}
               screenSpacePanning={!photoHall}
               panSpeed={0.65}
-              onChange={keepPreviewInside}
+              onChange={keepPreviewInBounds}
               enableDamping
               dampingFactor={0.08}
               autoRotate={!photoComposition && !photoHall && props.previewAutoRotate !== false}
               autoRotateSpeed={0.45}
-              minDistance={props.previewCamera ? 0.5 : photoHall ? 2.15 : 12}
+              minDistance={belowCanopy ? 3 : props.previewCamera ? 0.5 : photoHall ? 2.15 : 12}
               maxDistance={enclosed && !props.previewCamera ? 14.6 : 46}
               minPolarAngle={props.previewCamera ? 0 : Math.PI * (enclosed ? 0.42 : 0.12)}
-              maxPolarAngle={props.previewCamera ? Math.PI * 0.6 : Math.PI * (photoHall ? 0.492 : 0.46)}
+              maxPolarAngle={props.previewCamera ? Math.PI * 0.6 : Math.PI * (belowCanopy ? 0.51 : photoHall ? 0.492 : 0.46)}
             />
           )}
           </Canvas>
+          </MobileVenuePreviewContext.Provider>
         </SceneLabelsContext.Provider>
       </SceneCanvasBoundary>
       {!isPreview && (

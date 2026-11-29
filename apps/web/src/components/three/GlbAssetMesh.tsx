@@ -46,6 +46,46 @@ function repairWinding(root: THREE.Object3D) {
 }
 
 const gltfCache = new Map<string, Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>>();
+const activePortraits = new Map<string, {
+  pending: Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>;
+  users: number;
+}>();
+
+/** Portraits have large decoded atlases. Share active loads, and release them when the last view closes. */
+export function acquirePortrait(url: string) {
+  let entry = activePortraits.get(url);
+  if (!entry) {
+    entry = { pending: sharedLoader.loadAsync(url), users: 0 };
+    activePortraits.set(url, entry);
+  }
+  const current = entry;
+  current.users++;
+  return {
+    pending: current.pending,
+    release: () => {
+      current.users--;
+      if (current.users !== 0) return;
+      activePortraits.delete(url);
+      void current.pending.then(({ scene }) => {
+        const textures = new Set<THREE.Texture>();
+        scene.traverse((node) => {
+          if (!(node instanceof THREE.Mesh)) return;
+          node.geometry.dispose();
+          if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
+          for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+            if (material instanceof THREE.MeshStandardMaterial && material.map) textures.add(material.map);
+            material.dispose();
+          }
+        });
+        textures.forEach((texture) => {
+          texture.dispose();
+          const decoded: unknown = texture.source.data;
+          if (typeof ImageBitmap !== 'undefined' && decoded instanceof ImageBitmap) decoded.close();
+        });
+      }).catch(() => {});
+    },
+  };
+}
 
 /** Scene and animation clips of a GLB, loaded once (people and their motion clips) */
 export function loadGltfCached(url: string): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {

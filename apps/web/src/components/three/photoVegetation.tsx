@@ -62,6 +62,7 @@ const CANOPY_PROFILES: Record<Canopy, {
 const COASTAL = new Set(['vn_phu_quoc_beach', 'ph_tropical', 'mx_tulum', 'tz_zanzibar', 'jm_caribbean', 'us_hawaii', 'ws_fale', 'fj_island',
   'pf_bora_bora', 'th_sala', 'in_kerala', 'mekong_coconut_tent', 'au_sydney', 'br_rio', 'it_amalfi', 'gr_santorini', 'tn_sidi_bou_said']);
 const AUTUMN = new Set(['ca_maple', 'ru_birch', 'jp_ryokan_autumn']);
+const DRY_GRASSLAND = new Set(['ke_savanna', 'et_highlands', 'nz_hills']);
 const GARDEN_BEDS = new Set(['uk_garden', 'vn_da_lat', 'ir_persian_garden', 'mx_hacienda', 'vn_gia_tien', 'it_tuscany',
   'ma_riad', 'il_chuppah', 'fr_chateau', 'jp_sakura', 'pt_lisbon', 'it_amalfi', 'kr_jeju']);
 const COURTYARDS = new Set(['ir_persian_garden', 'ma_riad', 'es_andalusia', 'mx_hacienda', 'vn_gia_tien', 'vn_hue_imperial', 'gh_kente', 'ng_yoruba',
@@ -126,6 +127,57 @@ function needleSpray() {
 }
 
 const CONIFER_SPRAY = needleSpray();
+
+function acaciaLeaf() {
+  const leaflet = bladeShape(0.079, 0.33, 0.025, 0.08);
+  const stem = new THREE.CylinderGeometry(0.0035, 0.007, 1, 4).translate(0, 0.5, 0);
+  const geometry: THREE.BufferGeometry[] = [stem];
+  for (let i = 0; i < 6; i++) {
+    const t = i / 6;
+    for (const side of [-1, 1]) {
+      geometry.push(leaflet.clone().scale(1 - t * 0.47, 1 - t * 0.34, 1)
+        .rotateZ(side * (1.03 - t * 0.44)).translate(0, 0.17 + 0.125 * i, i * 0.015));
+    }
+  }
+  const spray = mergeGeometries(geometry);
+  leaflet.dispose();
+  for (const part of geometry) part.dispose();
+  return spray;
+}
+
+const ACACIA_LEAF = acaciaLeaf();
+
+function woodlandCrown() {
+  const random = randomFrom(827);
+  const position: number[] = [];
+  const uv: number[] = [];
+  const leafCount = IS_HANDHELD ? 67 : 125;
+  for (let i = 0; i < leafCount; i++) {
+    const angle = i * GOLDEN_ANGLE;
+    const y = 2 * random() - 1;
+    const ring = Math.sqrt(1 - y * y) * (0.51 + 0.49 * random());
+    const point = direction(ring * Math.cos(angle), y * 0.78, ring * Math.sin(angle));
+    const axis = direction(Math.cos(angle + 0.84), -(0.23 + random() * 0.54), Math.sin(angle + 0.84));
+    const cross = direction(-axis.z, (random() - 0.5) * 0.65, axis.x);
+    const length = 0.16 + random() * 0.27;
+    const tip = point.clone().addScaledVector(axis, length);
+    const middle = point.clone().lerp(tip, 0.41);
+    const left = middle.clone().addScaledVector(cross, length * 0.41);
+    const right = middle.clone().addScaledVector(cross, -length * 0.36);
+    middle.y += length * 0.13;
+    position.push(...point.toArray(), ...left.toArray(), ...middle.toArray(), ...left.toArray(), ...tip.toArray(), ...middle.toArray(),
+      ...tip.toArray(), ...right.toArray(), ...middle.toArray(), ...right.toArray(), ...point.toArray(), ...middle.toArray());
+    uv.push(0.5, 0, 0, 0.41, 0.5, 0.41, 0, 0.41, 0.5, 1, 0.5, 0.41,
+      0.5, 1, 1, 0.41, 0.5, 0.41, 1, 0.41, 0.5, 0, 0.5, 0.41);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+const WOODLAND_CROWN = woodlandCrown();
 
 function mapleLeaf() {
   const shape = new THREE.Shape();
@@ -280,12 +332,14 @@ class PlantInstances {
   wood: Part[] = [];
   nodes: Part[] = [];
   broad: Part[] = [];
+  acacia: Part[] = [];
   narrow: Part[] = [];
   needles: Part[] = [];
   maple: Part[] = [];
   fleshy: Part[] = [];
   cores: Part[] = [];
   distant: Part[] = [];
+  woodland: Part[] = [];
   cherrySprays: Part[] = [];
   flowers: Record<Bloom, Part[]> = { cherry: [], daisy: [], tulip: [], lavender: [], bougainvillea: [] };
 }
@@ -343,6 +397,10 @@ function canPlant(x: number, z: number, ground: Ground, buffer = 0) {
 }
 
 function treeSpots(profile: typeof CANOPY_PROFILES[Canopy], kind: Canopy, variant: string, ground: Ground, random: Random) {
+  if (variant === 'us_vegas') {
+    return [[8.65, -29.45], [15.04, -33.7], [-12.2, -37.0], [34.25, -48.4]]
+      .map(([x, z]) => direction(x, ground(x, z) - 0.04, z));
+  }
   const spots: THREE.Vector3[] = [];
   const courtyard = COURTYARDS.has(variant);
   const coastal = COASTAL.has(variant);
@@ -365,6 +423,10 @@ function treeSpots(profile: typeof CANOPY_PROFILES[Canopy], kind: Canopy, varian
     if (variant === 'lb_cedar' && i === 0) {
       x = -6.8;
       z = -22.5;
+    }
+    if (variant === 'ir_persian_garden') {
+      x = side * (16.7 + inset + random() * 1.65);
+      z = -19 + Math.floor(i / 2) * 6.4 + (random() - 0.5) * 1.33;
     }
     // Coastal terraces usually open towards the water. Cluster the taller plants along the sides.
     if (!canPlant(x, z, ground, inset)) {
@@ -471,31 +533,88 @@ function bamboo(items: PlantInstances, root: THREE.Vector3, height: number, angl
   }
 }
 
+function lebanonCedar(items: PlantInstances, root: THREE.Vector3, height: number, angle: number, random: Random) {
+  const wood = '#635345';
+  const colors = ['#2c4030', '#354937', '#475d42', '#576747'];
+  const axis = (t: number) => root.clone().add(direction(Math.cos(angle) * height * 0.11 * t ** 1.7,
+    height * t, Math.sin(angle) * height * 0.11 * t ** 1.7));
+  const width = height * 0.043;
+  for (let i = 0; i < 9; i++) {
+    const t = i / 9;
+    link(items.trunks, axis(t), axis(t + 1 / 9), width * (1 - 0.94 * t ** 0.72), wood);
+  }
+  for (let i = 0; i < 5; i++) {
+    const heading = angle + i * GOLDEN_ANGLE;
+    link(items.wood, axis(0.055), root.clone().add(direction(Math.cos(heading) * width * 2.9, 0.02,
+      Math.sin(heading) * width * 2.9)), width * 0.27, wood);
+  }
+
+  const specimen = height > 10;
+  const shelves = specimen ? (IS_HANDHELD ? 9 : 13) : (IS_HANDHELD ? 6 : 8);
+  for (let i = 0; i < shelves; i++) {
+    const t = i / (shelves - 1);
+    const base = axis(0.24 + 0.62 * t + (random() - 0.5) * 0.08);
+    const heading = angle + i * GOLDEN_ANGLE + (random() - 0.5) * 0.73;
+    const reach = height * (0.48 - t * 0.18) * (0.64 + random() * 0.53);
+    const fork = base.clone().add(direction(Math.cos(heading) * reach * 0.45,
+      height * (0.035 + random() * 0.13), Math.sin(heading) * reach * 0.45));
+    link(items.wood, base, fork, width * (0.58 - t * 0.35), wood);
+    for (const offset of [-0.6, -0.22, 0.18, 0.62]) {
+      const a = heading + offset + (random() - 0.5) * 0.26;
+      const span = reach * (0.45 + random() * 0.36);
+      const tip = fork.clone().add(direction(Math.cos(a) * span, (random() - 0.42) * height * 0.107, Math.sin(a) * span));
+      link(items.wood, fork, tip, width * (0.25 - t * 0.12), wood);
+      const sprays = specimen ? (IS_HANDHELD ? 11 : 18) : (IS_HANDHELD ? 5 : 8);
+      for (let j = 0; j < sprays; j++) {
+        const p = (j + 1) / sprays;
+        const side = j % 2 === 0 ? -1 : 1;
+        const fan = a + side * (0.52 + random() * 0.73);
+        const span = height * (0.045 + random() * 0.057) * (0.74 + 0.26 * Math.sin(p * Math.PI));
+        const origin = fork.clone().lerp(tip, p);
+        const end = origin.clone().add(direction(Math.cos(fan) * span, (0.14 + random() * 0.20) * span, Math.sin(fan) * span));
+        link(items.wood, origin, end, width * 0.058, wood);
+        leaf(items.needles, origin, end.clone().sub(origin), span * 1.31, pick(colors, random), 0.4 + random(), 1.04);
+        leaf(items.needles, origin.clone().lerp(end, 0.53), direction(Math.cos(fan + side * 0.32), 0.31, Math.sin(fan + side * 0.32)),
+          span * 0.8, pick(colors, random), random() * TAU, 1.12);
+      }
+    }
+  }
+}
+
 function branchedTree(items: PlantInstances, root: THREE.Vector3, kind: Exclude<Canopy, 'palm' | 'bamboo'>, height: number, angle: number,
   variant: string, profile: typeof CANOPY_PROFILES[Canopy], random: Random, flora: string[]) {
   const narrow = kind === 'pine' || kind === 'cypress' || kind === 'cedar';
   const tiered = narrow || kind === 'birch';
   const umbrella = kind === 'acacia' || kind === 'baobab';
+  const winterBirch = variant === 'jp_hokkaido_snow';
+  const acacia = kind === 'acacia';
+  const fineLeaves = kind === 'birch' && !winterBirch;
   const autumn = AUTUMN.has(variant);
   const maple = autumn && kind === 'broadleaf';
   const tint = variant === 'jp_ryokan_autumn' ? ['#ba482d', '#bc6234', '#de8a3d', '#933832', '#766841']
     : variant === 'ca_maple' ? ['#a95f36', '#b54b32', '#ca9245', '#9c5248', '#776f3e']
       : autumn ? ['#969244', '#b29140', '#8a643c', '#ae753e'] : profile.greens;
   const trunkHeight = tiered ? 0.99 : umbrella ? 0.81 : 0.88;
-  const trunkWidth = (kind === 'baobab' ? 0.119 : kind === 'cedar' ? 0.044 : kind === 'birch' ? 0.023 : 0.030) * height;
-  const lean = (kind === 'blossom' || kind === 'acacia' ? 0.16 : 0.069) * height * (0.47 + random() * 0.53);
+  const trunkWidth = (kind === 'baobab' ? 0.119 : kind === 'cedar' ? 0.044 : winterBirch ? 0.016 : kind === 'birch' ? 0.023 : 0.030) * height;
+  const lean = (kind === 'blossom' || kind === 'acacia' ? 0.16 : winterBirch ? 0.095 : 0.069) * height * (0.47 + random() * 0.53);
   const axis = (t: number) => root.clone().add(direction(lean * Math.cos(angle + t) * t ** 1.3, t * height, lean * Math.sin(angle + t) * t ** 1.3));
   const trunkSteps = kind === 'birch' ? 13 : 7;
   for (let i = 0; i < trunkSteps; i++) {
     const t = i / trunkSteps * trunkHeight;
     const next = (i + 1) / trunkSteps * trunkHeight;
     const thickness = trunkWidth * ((1 - t / trunkHeight) ** (kind === 'baobab' ? 0.32 : 0.77) * (kind === 'baobab' ? 0.84 : 1) + 0.05);
-    const trunkColor = kind === 'birch' && i % 3 === 2 ? '#928e83' : profile.trunk;
+    const trunkColor = kind === 'birch' && !winterBirch && i % 3 === 2 ? '#b5b1a4' : profile.trunk;
     link(items.trunks, axis(t), axis(next), thickness, trunkColor);
     if (kind === 'birch' && i < trunkSteps - 2) {
       const scar = angle + i * GOLDEN_ANGLE;
       const mark = axis(t + 0.03).add(direction(Math.cos(scar) * thickness * 0.8, 0, Math.sin(scar) * thickness * 0.8));
-      items.cores.push({ position: mark.toArray(), rotation: [0, -scar, (random() - 0.5) * 0.21], scale: [thickness * 0.29, 0.018 + random() * 0.04, thickness * 0.68], color: '#54514c' });
+      const scarWidth = 0.018 + random() * 0.04;
+      items.cores.push({ position: mark.toArray(), rotation: [0, -scar, (random() - 0.5) * 0.21],
+        scale: [thickness * 0.29, scarWidth * (winterBirch ? 1 : 0.69), thickness * 0.68], color: '#54514c' });
+      if (!winterBirch) {
+        const opposite = axis(t + 0.059).add(direction(-Math.cos(scar) * thickness * 0.80, 0, -Math.sin(scar) * thickness * 0.80));
+        items.cores.push({ position: opposite.toArray(), rotation: [0, -scar, 0.18], scale: [thickness * 0.26, 0.031, thickness * 0.64], color: '#655e55' });
+      }
     }
   }
 
@@ -509,17 +628,20 @@ function branchedTree(items: PlantInstances, root: THREE.Vector3, kind: Exclude<
   const count = IS_HANDHELD ? (tiered ? 12 : 7) : (tiered ? 17 : 11);
   for (let b = 0; b < count; b++) {
     const progress = b / Math.max(1, count - 1);
-    const branchT = tiered ? 0.25 + progress * 0.67 : 0.38 + progress * (umbrella ? 0.33 : 0.40);
+    const branchT = winterBirch ? 0.29 + progress * 0.60 + (random() - 0.5) * 0.12
+      : tiered ? 0.25 + progress * 0.67 : 0.38 + progress * (umbrella ? 0.33 : 0.40);
     const taper = kind === 'pine' ? (1 - progress * 0.88) ** 0.88 : kind === 'cypress' ? (1 - progress * 0.91) ** 0.69 : kind === 'birch' ? 0.42 + 0.58 * Math.sin(progress * Math.PI) : 1 - progress * 0.22;
     const reach = height * profile.width * taper * (0.64 + random() * 0.43);
     const a = angle + b * GOLDEN_ANGLE + (random() - 0.5) * 0.56;
     const start = axis(branchT);
     const projected = direction(Math.cos(a), 0, Math.sin(a));
-    const rise = umbrella ? height * (0.80 + random() * 0.13 - branchT) : reach * (tiered ? -0.10 + random() * 0.22 : 0.30 + random() * 0.42);
-    const elbow = start.clone().addScaledVector(projected, reach * 0.49).add(direction(0, rise * 0.64, 0));
+    const rise = umbrella ? height * (0.80 + random() * 0.13 - branchT)
+      : reach * (winterBirch ? 0.44 + random() * 0.69 : tiered ? -0.10 + random() * 0.22 : 0.30 + random() * 0.42);
+    const elbow = start.clone().addScaledVector(projected, reach * 0.49).add(direction(0, rise * (winterBirch ? 0.37 : 0.64), 0));
     const end = start.clone().addScaledVector(projected, reach).add(direction(0, rise, 0));
-    link(items.wood, start, elbow, trunkWidth * (kind === 'baobab' ? 0.36 : 0.22) * (1 - 0.48 * progress), profile.trunk);
-    link(items.wood, elbow, end, trunkWidth * (kind === 'baobab' ? 0.22 : 0.105) * (1 - 0.43 * progress), profile.trunk);
+    const limbTint = winterBirch ? '#83786e' : profile.trunk;
+    link(items.wood, start, elbow, trunkWidth * (kind === 'baobab' ? 0.36 : winterBirch ? 0.39 : 0.22) * (1 - 0.48 * progress), limbTint);
+    link(items.wood, elbow, end, trunkWidth * (kind === 'baobab' ? 0.22 : winterBirch ? 0.23 : 0.105) * (1 - 0.43 * progress), limbTint);
 
     const offshoots = IS_HANDHELD ? 3 : narrow ? 4 : 5;
     for (let t = 0; t < offshoots; t++) {
@@ -528,19 +650,31 @@ function branchedTree(items: PlantInstances, root: THREE.Vector3, kind: Exclude<
       const endAngle = a + side;
       const spread = Math.min(reach * 0.75, height * 0.235) * (0.42 + 0.65 * random());
       const twig = stem.clone().add(direction(Math.cos(endAngle) * spread, (umbrella ? 0.12 : 0.36) * spread + random() * 0.23, Math.sin(endAngle) * spread));
-      link(items.wood, stem, twig, trunkWidth * (kind === 'baobab' ? 0.047 : 0.021), profile.trunk);
+      if (winterBirch) {
+        twig.y += spread * 0.33;
+        link(items.wood, stem, twig, trunkWidth * (0.078 - t * 0.009), '#71645e');
+        for (const fork of [-1, 1]) {
+          const joint = stem.clone().lerp(twig, 0.48 + random() * 0.30);
+          const heading = endAngle + fork * (0.35 + random() * 0.56);
+          const wing = spread * (0.26 + random() * 0.39);
+          const tip = joint.clone().add(direction(Math.cos(heading) * wing, wing * (0.70 + random() * 0.5), Math.sin(heading) * wing));
+          link(items.wood, joint, tip, trunkWidth * 0.023, '#625750');
+        }
+        continue;
+      }
+      link(items.wood, stem, twig, trunkWidth * (kind === 'baobab' ? 0.047 : 0.021), limbTint);
 
-      const sprays = maple ? (IS_HANDHELD ? 10 : 19) : IS_HANDHELD ? 5 : narrow ? 8 : 10;
+      const sprays = maple || fineLeaves ? (IS_HANDHELD ? 10 : 20) : acacia ? (IS_HANDHELD ? 7 : 12) : IS_HANDHELD ? 5 : narrow ? 8 : 10;
       const greenness = pick(tint, random);
       for (let k = 0; k < sprays; k++) {
         const phase = k * GOLDEN_ANGLE + a;
         const branch = stem.clone().lerp(twig, 0.21 + 0.79 * k / Math.max(1, sprays - 1));
-        const flare = (0.08 + spread * (umbrella ? 0.36 : 0.50)) * (0.35 + 0.67 * random());
+        const flare = (0.08 + spread * (umbrella ? 0.36 : 0.50)) * (0.35 + 0.67 * random()) * (acacia ? 0.62 : 1);
         const point = branch.clone().add(direction(Math.cos(phase) * flare, (random() - 0.3) * flare * (umbrella ? 0.52 : 1.35), Math.sin(phase) * flare));
         const orientation = direction(Math.cos(phase), (random() - 0.43) * (narrow ? 0.65 : 1.0), Math.sin(phase));
-        const length = (maple ? 0.21 : kind === 'tropical' ? 0.67 : kind === 'birch' ? 0.36 : narrow ? 0.61 : 0.56) * (0.57 + random() * 0.69) * (height / 6) ** 0.52;
-        if (variant !== 'jp_hokkaido_snow' && (kind !== 'blossom' || k % 5 === 0)) {
-          const foliage = maple ? items.maple : narrow ? items.needles : items.broad;
+        const length = (acacia ? 0.44 : fineLeaves ? 0.17 : maple ? 0.21 : kind === 'tropical' ? 0.67 : narrow ? 0.61 : 0.56) * (0.57 + random() * 0.69) * (height / 6) ** 0.52;
+        if (kind !== 'blossom' || k % 5 === 0) {
+          const foliage = acacia ? items.acacia : maple ? items.maple : narrow ? items.needles : items.broad;
           const sprayWidth = narrow ? (kind === 'cypress' ? 1.48 : 1.23) : 0.92;
           leaf(foliage, point, orientation, length, k % 3 ? greenness : pick(tint, random), random() * TAU, sprayWidth);
           if (!IS_HANDHELD && kind !== 'baobab' && k % 2 === 0) leaf(foliage, point, orientation.clone().negate().setY(0.36), length * 0.81, greenness, random() * TAU, sprayWidth * 0.86);
@@ -706,7 +840,23 @@ function cropDetails(items: PlantInstances, family: 'lavender' | 'tulip', ground
     const height = family === 'tulip' ? 0.35 + random() * 0.24 : 0.50 + random() * 0.14;
     if (canPlant(x, z, ground)) {
       shade.set(color).offsetHSL((random() - 0.5) * 0.020, 0.03, (random() - 0.5) * 0.13 + 0.040);
-      stemFlower(items, x, ground(x, z), z, height, `#${shade.getHexString()}`, family, random);
+      const y = ground(x, z);
+      if (family === 'lavender' && Math.abs(x) < 24 && z > -26) {
+        const tint = `#${shade.getHexString()}`;
+        const foot = direction(x, y + 0.02, z);
+        const heading = random() * TAU;
+        const count = IS_HANDHELD ? 2 : 4;
+        for (let i = 0; i < count; i++) {
+          const angle = heading + i * GOLDEN_ANGLE;
+          const spread = 0.13 + random() * 0.20;
+          const dx = Math.cos(angle) * spread;
+          const dz = Math.sin(angle) * spread;
+          const end = foot.clone().add(direction(dx, 0.20 + random() * 0.18, dz));
+          sprig(items, foot, end, 0.008, 0.13, random() < 0.5 ? '#697762' : '#7c8973', random, 4);
+          if (i % 2 === 0) stemFlower(items, x + dx * 0.40, y, z + dz * 0.40, height * (0.68 + random() * 0.36), tint, family, random);
+        }
+      }
+      stemFlower(items, x, y, z, height, `#${shade.getHexString()}`, family, random);
     }
   };
 
@@ -816,6 +966,30 @@ function understorey(items: PlantInstances, variant: string, style: PlantStyle, 
   }
 }
 
+function dryGrassland(items: PlantInstances, variant: string, ground: Ground, random: Random) {
+  const colors = variant === 'ke_savanna' ? ['#8b814c', '#a89461', '#665f37', '#787745']
+    : ['#a28a5c', '#bb9d65', '#7c7049', '#928050'];
+  const count = IS_HANDHELD ? 300 : variant === 'ke_savanna' ? 1080 : 630;
+  for (let i = 0; i < count; i++) {
+    const a = random() * TAU;
+    const distance = (16.1 + random() ** 1.85 * 46) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+    const x = Math.cos(a) * distance;
+    const z = Math.sin(a) * distance;
+    const y = ground(x, z);
+    if (y < EARTH_LIMIT || Math.abs(y - ground(x + 0.5, z + 0.5)) > 0.40) continue;
+    const span = 0.12 + random() * 0.24;
+    const height = (0.21 + random() * 0.55) * (variant === 'ke_savanna' ? 1.14 : 0.87);
+    const tint = pick(colors, random);
+    for (let j = 0; j < (IS_HANDHELD ? 7 : 12); j++) {
+      const heading = j * GOLDEN_ANGLE + a;
+      const spread = random() * span;
+      const origin = direction(x + Math.cos(heading) * spread, y + 0.005, z + Math.sin(heading) * spread);
+      leaf(items.narrow, origin, direction(0.18 + Math.cos(heading) * 0.47, 0.95, Math.sin(heading) * 0.48),
+        height * (0.42 + random() * 0.68), j % 3 ? tint : pick(colors, random), heading, 0.19 + random() * 0.24);
+    }
+  }
+}
+
 function vines(items: PlantInstances, ground: Ground, random: Random) {
   for (let row = 0; row < 7; row++) {
     const side = row % 2 ? -1 : 1;
@@ -868,15 +1042,56 @@ function woodedHeadland(items: PlantInstances, ground: Ground, random: Random) {
   }
 }
 
-function coconutRiverBank(items: PlantInstances, ground: Ground, random: Random) {
+function backgroundWoodland(items: PlantInstances, variant: string, ground: Ground, random: Random) {
+  const birch = variant === 'ru_birch';
+  const pond = variant === 'jp_ryokan_autumn';
+  const garden = variant === 'uk_garden';
+  const coastalHills = variant === 'it_amalfi';
+  const palette = pond ? ['#a44a32', '#a65a36', '#bc6e3b', '#cc8345', '#a18a50', '#495932']
+    : garden || coastalHills ? ['#34482e', '#4d6338', '#596d3e', '#65774d', '#4b5036', '#644741']
+    : ['#425131', '#5c6137', '#b18844', '#c4954b', '#9a6235', '#7b4b36'];
+  const stands: [number, number, number, number][] = pond
+    ? [[-35, -24, 18, 13], [34, -29, 22, 16], [-28, -129, 37, 11], [34, -135, 38, 14]]
+    : coastalHills ? [[-57, -102, 27, 21], [-13, -117, 29, 23], [36, -114, 25, 23], [82, -141, 36, 26]]
+    : garden ? [[-40, -12, 15, 25], [43, -18, 18, 27], [-63, -51, 25, 18], [35, -64, 39, 21]]
+      : [[-38, -33, 26, 10], [-32, -54, 34, 16], [31, -32, 20, 14], [54, -62, 25, 17]];
+  for (const [centerX, centerZ, width, depth] of stands) {
+    const count = IS_HANDHELD ? 49 : 94;
+    for (let i = 0; i < count; i++) {
+      const heading = random() * TAU;
+      const radius = Math.sqrt(random());
+      const x = centerX + Math.cos(heading) * radius * width;
+      const z = centerZ + Math.sin(heading) * radius * depth;
+      const y = ground(x, z);
+      if (y < 0.22 || Math.max(Math.abs(x), Math.abs(z)) < (birch ? 25 : 21)) continue;
+      const reach = birch ? 0.62 + random() * 0.90 : 1.10 + random() * 1.39;
+      const trunkHeight = reach * (birch ? 3.5 : 1.55);
+      link(items.trunks, direction(x, y - 0.04, z), direction(x + reach * 0.15, y + trunkHeight, z),
+        reach * (birch ? 0.043 : 0.066), birch ? '#c6c1b6' : '#665847');
+      const tint = pick(palette, random);
+      for (let lobe = 0; lobe < 3; lobe++) {
+        const a = heading + GOLDEN_ANGLE * lobe;
+        items.woodland.push({
+          position: [x + Math.cos(a) * reach * 0.52, y + trunkHeight + reach * (random() * 0.81 - 0.57), z + Math.sin(a) * reach * 0.52],
+          rotation: [0.08, a, (random() - 0.5) * 0.17],
+          scale: [reach * 1.14, reach * 1.24, reach * 1.15],
+          color: tint,
+        });
+      }
+    }
+  }
+}
+
+function coconutRiverBank(items: PlantInstances, variant: string, ground: Ground, random: Random) {
   const profile = CANOPY_PROFILES.palm;
   const count = IS_HANDHELD ? 17 : 32;
+  const offset = variant === 'in_kerala' ? 5 : 0;
   for (let i = 0; i < count; i++) {
     const x = (i / (count - 1) - 0.5) * 169 + (random() - 0.5) * 3.1;
-    let z = -52 - random() * 12;
+    let z = -52 - offset - random() * 12;
     while (z > -80 && ground(x, z) < 0.35) z -= 2;
     if (ground(x, z) < 0.2) continue;
-    palm(items, direction(x, ground(x, z), z), 6 + random() * 5.5, random() * TAU, profile, random, 'mekong_coconut_tent');
+    palm(items, direction(x, ground(x, z), z), 6 + random() * 5.5, random() * TAU, profile, random, variant);
     for (let cluster = 0; cluster < 7; cluster++) {
       const offsetX = x + (random() - 0.5) * 8.8;
       const offsetZ = z + (random() - 0.66) * 7.5;
@@ -921,7 +1136,8 @@ export function PhotoVegetation({ style, seed, variant, palette, groundHeight = 
       const spots = treeSpots(profile, style, variant, groundHeight, random);
       for (let i = 0; i < spots.length; i++) {
         const space = spots[i];
-        const h = variant === 'lb_cedar' && i === 0 ? 11.3 : THREE.MathUtils.lerp(...profile.height, random());
+        const h = i === 0 && variant === 'lb_cedar' ? 11.3
+          : i === 0 && variant === 'us_vegas' ? 10.4 : THREE.MathUtils.lerp(...profile.height, random());
         const angle = i * GOLDEN_ANGLE + random() * 0.88;
         const radius = THREE.MathUtils.clamp(h * profile.width * 0.43, 0.48, 1.65);
         result.footprints.push({ position: space.toArray(), radius, angle });
@@ -934,6 +1150,7 @@ export function PhotoVegetation({ style, seed, variant, palette, groundHeight = 
         }
         if (style === 'palm') palm(result, space, h, angle, profile, random, variant);
         else if (style === 'bamboo') bamboo(result, space, h, angle, profile, random);
+        else if (style === 'cedar') lebanonCedar(result, space, h, angle, random);
         else if (!canUseScannedTrees || !phTreesReady) branchedTree(result, space, style, h, angle, variant, profile, random, flora);
       }
     }
@@ -942,13 +1159,16 @@ export function PhotoVegetation({ style, seed, variant, palette, groundHeight = 
     else if (GARDEN_BEDS.has(variant)) flowerBeds(result, 'wildflower', variant, palette, groundHeight, random);
     if (style === 'vineyard') vines(result, groundHeight, random);
     if (variant === 'vn_phu_quoc_beach') woodedHeadland(result, groundHeight, random);
-    if (variant === 'mekong_coconut_tent') coconutRiverBank(result, groundHeight, random);
+    if (AUTUMN.has(variant) || variant === 'uk_garden' || variant === 'it_amalfi') backgroundWoodland(result, variant, groundHeight, random);
+    if (variant === 'mekong_coconut_tent' || variant === 'in_kerala') coconutRiverBank(result, variant, groundHeight, random);
     const flowerField = style === 'lavender' || style === 'tulip';
-    if (!ROOFTOPS.has(variant) && !flowerField) understorey(result, variant, style, groundHeight, random);
+    const dryGrass = DRY_GRASSLAND.has(variant);
+    if (dryGrass) dryGrassland(result, variant, groundHeight, random);
+    else if (variant !== 'us_vegas' && !ROOFTOPS.has(variant) && !flowerField) understorey(result, variant, style, groundHeight, random);
 
     // Real photo-scanned Poly Haven ground cover (grass, ferns, gazania flowers, shrubs, mossy rocks)
     const groundOut: Array<{ id: string; items: ScatterItem[]; handheld?: boolean }> = [];
-    if (!ROOFTOPS.has(variant) && style !== 'barren' && !flowerField) {
+    if (variant !== 'us_vegas' && !ROOFTOPS.has(variant) && style !== 'barren' && !flowerField && !dryGrass) {
       const placeOnTerrain = (raw: ScatterItem[]) =>
         raw
           .filter(({ position: [x, , z] }) => canPlant(x, z, groundHeight, 0.35))
@@ -989,7 +1209,7 @@ export function PhotoVegetation({ style, seed, variant, palette, groundHeight = 
           items: placeOnTerrain(ringScatter(18, 17.5, 34, seed + 16, [0.9, 1.6])),
         });
       }
-      if (variant !== 'kr_jeju') {
+      if (variant !== 'kr_jeju' && variant !== 'jp_hokkaido_snow') {
         groundOut.push({
           id: 'rock_moss_set_01',
           items: placeOnTerrain(ringScatter(12, 18.5, 36, seed + 17, [0.65, 1.15])),
@@ -1027,11 +1247,13 @@ export function PhotoVegetation({ style, seed, variant, palette, groundHeight = 
       {instances.wood.length > 0 && <InstancedSet geometry={BRANCH} material={BARK} items={instances.wood} castShadow={!IS_HANDHELD} />}
       {instances.nodes.length > 0 && <InstancedSet geometry={JOINT} material={BARK} items={instances.nodes} castShadow={false} />}
       {instances.broad.length > 0 && <InstancedSet geometry={BROAD_BLADE} material={LEAF} items={instances.broad} castShadow={false} />}
+      {instances.acacia.length > 0 && <InstancedSet geometry={ACACIA_LEAF} material={LEAF} items={instances.acacia} castShadow={false} />}
       {instances.narrow.length > 0 && <InstancedSet geometry={NARROW_BLADE} material={LEAF} items={instances.narrow} castShadow={false} />}
       {instances.needles.length > 0 && <InstancedSet geometry={CONIFER_SPRAY} material={LEAF} items={instances.needles} castShadow={false} />}
       {instances.maple.length > 0 && <InstancedSet geometry={MAPLE_LEAF} material={LEAF} items={instances.maple} castShadow={false} />}
       {instances.fleshy.length > 0 && <InstancedSet geometry={ROSETTE_BLADE} material={LEAF} items={instances.fleshy} castShadow={false} />}
       {instances.distant.length > 0 && <InstancedSet geometry={CROWN} material={DISTANT_LEAF} items={instances.distant} castShadow={false} />}
+      {instances.woodland.length > 0 && <InstancedSet geometry={WOODLAND_CROWN} material={LEAF} items={instances.woodland} castShadow={false} />}
       {instances.cores.length > 0 && <InstancedSet geometry={HEART} material={LEAF} items={instances.cores} castShadow={false} />}
       {instances.cherrySprays.length > 0 && <InstancedSet geometry={CHERRY_SPRAY} material={SAKURA_PETAL} items={instances.cherrySprays} castShadow={false} />}
       {(Object.keys(BLOOMS) as Bloom[]).map((family) => instances.flowers[family].length > 0 &&

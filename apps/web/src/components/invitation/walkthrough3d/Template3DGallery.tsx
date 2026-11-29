@@ -69,7 +69,15 @@ export function Template3DGallery() {
       {list.length === 0 ? (
         <p className="mt-12 text-center text-sm text-slate-600">
           Chưa có không gian 3D nào khớp “{query}”.{' '}
-          <button type="button" onClick={() => setQuery('')} className="font-semibold text-rose-700 hover:underline">
+          <button
+            type="button"
+            onClick={() => {
+              setCat('all');
+              setQuery('');
+              setShown(PAGE);
+            }}
+            className="font-semibold text-rose-700 hover:underline"
+          >
             Xem tất cả 100 mẫu 3D
           </button>
         </p>

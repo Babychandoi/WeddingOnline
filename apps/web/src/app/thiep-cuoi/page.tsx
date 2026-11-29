@@ -69,7 +69,7 @@ export default function InvitationGalleryPage() {
   const offerJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: 'Thiệp Cưới Online 2D DamCuoiOnline.vn (100 Mẫu Thiết Kế)',
+    name: `Thiệp Cưới Online 2D DamCuoiOnline.vn (${INVITATION_2D_TEMPLATES.length} Mẫu Thiết Kế)`,
     description: PAGE_DESC,
     url: canonicalUrl('/thiep-cuoi'),
     image: canonicalUrl('/opengraph-image'),
@@ -105,7 +105,7 @@ export default function InvitationGalleryPage() {
 
           <div className="mt-4 grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
             <div>
-              <SparkBadgePill>100 Mẫu Thiệp Cưới 2D · Lật Sách 3D · Từ 99.000đ</SparkBadgePill>
+              <SparkBadgePill>{INVITATION_2D_TEMPLATES.length} Mẫu Thiệp Cưới 2D · Lật Sách 3D · Từ 99.000đ</SparkBadgePill>
               <h1 className="mt-4 max-w-[16ch] text-balance font-serif text-[2.6rem] font-bold leading-[1.05] tracking-[-0.02em] text-rose-950 sm:text-6xl">
                 Thiệp cưới online 2D, mở ra như thiệp thật
               </h1>
@@ -242,7 +242,7 @@ export default function InvitationGalleryPage() {
             {[
               {
                 q: 'Tạo thiệp cưới online trên DamCuoiOnline.vn có mất phí trước không?',
-                a: 'Hoàn toàn miễn phí ở bước thiết kế và xem trước: bạn được chọn trong 100 mẫu, nhập đầy đủ nội dung, tải ảnh cưới và kiểm tra trên điện thoại. Chỉ khi muốn phát hành gửi cho khách mới cần chọn gói 99.000đ/tháng hoặc 599.000đ trọn đời.',
+                a: `Hoàn toàn miễn phí ở bước thiết kế và xem trước: bạn được chọn trong ${INVITATION_2D_TEMPLATES.length} mẫu, nhập đầy đủ nội dung, tải ảnh cưới và kiểm tra trên điện thoại. Chỉ khi muốn phát hành gửi cho khách mới cần chọn gói 99.000đ/tháng hoặc 599.000đ trọn đời.`,
               },
               {
                 q: 'Chỉ tổ chức tiệc cưới ngoài đời, không dùng Sảnh 3D có mua thiệp được không?',
@@ -258,7 +258,7 @@ export default function InvitationGalleryPage() {
               },
               {
                 q: 'Sau khi gửi thiệp cho khách tôi có đổi mẫu hoặc sửa giờ tiệc được không?',
-                a: 'Được. Bạn có thể chuyển đổi qua lại giữa 100 mẫu thiệp hoặc cập nhật lại địa điểm, giờ làm lễ, thêm ảnh cưới bất cứ lúc nào mà đường dẫn đã gửi cho khách vẫn giữ nguyên.',
+                a: `Được. Bạn có thể chuyển đổi qua lại giữa ${INVITATION_2D_TEMPLATES.length} mẫu thiệp hoặc cập nhật lại địa điểm, giờ làm lễ, thêm ảnh cưới bất cứ lúc nào mà đường dẫn đã gửi cho khách vẫn giữ nguyên.`,
               },
               {
                 q: 'Hết thời hạn gói thì ảnh cưới và lời chúc có bị xóa không?',

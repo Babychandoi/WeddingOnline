@@ -7,23 +7,27 @@
  * soft cross-fades; the walk speeds up and slows down with the guest's actual speed.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { PEOPLE, type PersonInfo } from '@dco/shared';
-import { loadGltfCached } from './GlbAssetMesh';
+import { PEOPLE, weddingWardrobePerson, type PersonInfo, type WeddingWardrobePerson } from '@dco/shared';
+import { acquirePortrait, loadGltfCached } from './GlbAssetMesh';
 import { IS_HANDHELD } from './deviceTier';
 import { detailNormal, detailRoughness } from './pbr';
 import { wineFill, wineGlass } from './realGeometry';
 import { glass, liquid } from './realMaterials';
+import { MobileVenuePreviewContext, preparePreviewShaders } from './mobilePreviewShaders';
+import { WeddingGarments, usesWeddingBowTie } from './WeddingGarments';
+import { weddingPhotoRigEnabled, weddingPhotoRigUrl } from './weddingPhotoRig';
+import { composeCustomHeadTexture } from '@/lib/faceAtlasBaker';
 
 export const PEOPLE_BASE = '/assets/people';
 export const personUrl = (id: string) => `${PEOPLE_BASE}/${id}.glb`;
 export const personThumb = (id: string) => `${PEOPLE_BASE}/${id}.webp`;
 
 export function personInfo(id: string | undefined | null): PersonInfo | null {
-  return (id && PEOPLE.find((p) => p.id === id)) || null;
+  return weddingWardrobePerson(id) ?? PEOPLE.find((p) => p.id === id) ?? null;
 }
 
 /** Live values the avatar's movement code writes and the body reads each frame */
@@ -56,20 +60,187 @@ function admit(id: string, priority: boolean): boolean {
   return true;
 }
 
+const paletteLoader = new THREE.TextureLoader();
+const paletteCache = new Map<string, Promise<THREE.Texture>>();
+const WEDDING_TEXTURE_VERSION = 'flow-12';
+
+function loadPalette(url: string) {
+  let texture = paletteCache.get(url);
+  if (!texture) {
+    texture = paletteLoader.loadAsync(url).then((map) => {
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.flipY = false;
+      map.anisotropy = 4;
+      map.needsUpdate = true;
+      return map;
+    }).catch((error: unknown) => {
+      paletteCache.delete(url);
+      throw error;
+    });
+    paletteCache.set(url, texture);
+  }
+  return texture;
+}
+
+interface PersonRig {
+  id: string;
+  scene: THREE.Group;
+  clips: THREE.AnimationClip[];
+  skin: THREE.Texture | null;
+  cloth: THREE.Texture | null;
+  reconstructed?: boolean;
+}
+
+const fittedBodies = new Map<string, WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>>();
+
+function fitBodyUnderDress(
+  geometry: THREE.BufferGeometry,
+  skeleton: THREE.Skeleton | undefined,
+  look: WeddingWardrobePerson,
+) {
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  const skinIndex = geometry.getAttribute('skinIndex');
+  if (!position?.normalized || !geometry.index) return geometry;
+  const cacheKey = `${look.baseId}:${look.cut}:${look.cut === 'suit' && look.reference !== '04' ? 'notie' : 'tie'}`;
+  let cache = fittedBodies.get(cacheKey);
+  if (!cache) {
+    cache = new WeakMap();
+    fittedBodies.set(cacheKey, cache);
+  }
+  const cached = cache.get(geometry);
+  if (cached) return cached;
+
+  const boneName = (vertex: number): string => {
+    if (!skeleton || !skinIndex) return '';
+    return skeleton.bones[skinIndex.getX(vertex)]?.name ?? '';
+  };
+
+  const isRemovedTieVertex = (vertex: number): boolean => {
+    if (look.baseId !== 'business_male_02' || look.cut !== 'suit' || look.reference === '04') return false;
+    const bone = boneName(vertex);
+    const u = uv ? uv.getX(vertex) : 0;
+    const v = uv ? uv.getY(vertex) : 0;
+    return (
+      (bone === 'Bip01_Spine2' || bone === 'Bip01_Spine1' || bone === 'Bip01_Neck') &&
+      ((v >= 0.068 && v < 0.144 && u > 0.352 && u < 0.602) || (v < 0.144 && u > 0.468 && u < 0.602))
+    );
+  };
+
+  const hidden = (vertex: number): boolean => {
+    const bone = boneName(vertex);
+    const x = position.getX(vertex);
+    const height = position.getZ(vertex);
+    const u = uv ? uv.getX(vertex) : 0;
+    const v = uv ? uv.getY(vertex) : 0;
+
+    // Groom suit without traditional necktie (03, 05, 06, 07, 08, 10): physical tie triangles removed by isRemovedTieVertex.
+    if (look.baseId === 'business_male_02' && look.cut === 'suit') {
+      return isRemovedTieVertex(vertex);
+    }
+
+    // Groom Ao Dai (business_male_02): hide Western jacket torso & padded suit sleeves (replaced by welded raglan sleeves); keep hands, cream trousers & shoes.
+    if (look.baseId === 'business_male_02' && look.cut === 'ao-dai') {
+      if (/Hand|Finger|Thigh|Calf|Foot|Toe/.test(bone)) return false;
+      return true;
+    }
+
+    // Bride long-sleeve (female_adult_11 for 01, 02, 04, 09): hide knit sweater & sleeves (replaced by welded photo-baked silk/lace sleeves); keep head, neck & hands.
+    if (look.baseId === 'female_adult_11') {
+      if (/Head|Neck|Hand|Finger/.test(bone)) return false;
+      if (bone === 'Bip01_Spine2' && height > 0.62 && Math.abs(x) < 0.085) return false;
+      return true;
+    }
+
+    // Bride bare-shoulder (female_adult_03 for 03, 05, 06, 07, 08, 10): keep upper chest/clavicle/shoulder/arm/hand skin; hide lower bust & skirt inside gown.
+    if (look.baseId === 'female_adult_03') {
+      if (/Clavicle|Arm|Forearm|Hand|Finger|Head|Neck/.test(bone)) return false;
+      if (bone === 'Bip01_Spine2' && height >= 0.538) return false;
+      return true;
+    }
+
+    return height < 0.035 && Math.abs(x) < 0.4;
+  };
+
+  const visible: number[] = [];
+  const index = geometry.index;
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i);
+    const b = index.getX(i + 1);
+    const c = index.getX(i + 2);
+    if (isRemovedTieVertex(a) || isRemovedTieVertex(b) || isRemovedTieVertex(c)) continue;
+    if (!hidden(a) || !hidden(b) || !hidden(c)) visible.push(a, b, c);
+  }
+  if (visible.length === index.count) return geometry;
+  const fitted = new THREE.BufferGeometry();
+  for (const name of Object.keys(geometry.attributes)) fitted.setAttribute(name, geometry.getAttribute(name));
+  fitted.setIndex(visible);
+  fitted.boundingBox = geometry.boundingBox;
+  fitted.boundingSphere = geometry.boundingSphere;
+  cache.set(geometry, fitted);
+  return fitted;
+}
+
+const FACE_PROPORTIONS: Record<string, readonly [number, number, number, number]> = {
+  '01': [1.02, .94, 1.00, .97], '02': [.97, .91, 1.06, 1.02], '03': [.98, .96, .94, .94],
+  '04': [.96, .92, .96, .91], '05': [.94, .90, .97, .95], '06': [.99, .99, .99, .97],
+  '07': [1.03, .99, 1.03, 1.00], '08': [.96, .93, .94, .91], '09': [1.04, 1.01, 1.00, .93],
+  '10': [.97, .91, .97, .95],
+};
+
+function fitHead(geometry: THREE.BufferGeometry, look: WeddingWardrobePerson) {
+  const position = geometry.getAttribute('position');
+  const proportions = FACE_PROPORTIONS[look.reference];
+  if (!position?.normalized || !proportions) return null;
+  const offset = look.body === 'f' ? 0 : 2;
+  const cheek = proportions[offset];
+  const jaw = proportions[offset + 1];
+  const values = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const z = position.getZ(i);
+    const cheekInfluence = THREE.MathUtils.smoothstep(z, .62, .76) * (1 - THREE.MathUtils.smoothstep(z, .85, .98));
+    const jawInfluence = Math.max(0, 1 - Math.abs(z - .687) / .091);
+    values[i * 3] = position.getX(i) * (1 + (cheek - 1) * cheekInfluence + (jaw - 1) * jawInfluence);
+    values[i * 3 + 1] = position.getY(i);
+    values[i * 3 + 2] = z;
+  }
+  const fitted = geometry.clone();
+  fitted.setAttribute('position', new THREE.BufferAttribute(values, 3));
+  return fitted;
+}
+
 function useRig(id: string, body: 'f' | 'm', priority: boolean) {
-  const [rig, setRig] = useState<{ scene: THREE.Group; clips: THREE.AnimationClip[] } | null>(null);
+  const [rig, setRig] = useState<PersonRig | null>(null);
+  const [failedId, setFailedId] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    setRig(null);
-    if (!admit(id, priority)) return;
-    Promise.all([loadGltfCached(personUrl(id)), loadGltfCached(`${PEOPLE_BASE}/anim_${body}.glb`)])
-      .then(([person, anim]) => alive && setRig({ scene: person.scene, clips: anim.animations }))
-      .catch(() => undefined);
+    setFailedId(null);
+    const look = weddingWardrobePerson(id);
+    const baseId = look?.baseId ?? id;
+    if (!admit(baseId, priority)) return;
+    const palette = look ? `/assets/wedding-couple/${look.reference}-${look.body === 'f' ? 'bride' : 'groom'}` : null;
+    const loadOriginal = () => Promise.all([
+      loadGltfCached(personUrl(baseId)),
+      loadGltfCached(`${PEOPLE_BASE}/anim_${body}.glb`),
+      palette ? loadPalette(`${palette}-face.webp?v=${WEDDING_TEXTURE_VERSION}`) : null,
+      palette ? loadPalette(`${palette}-cloth.webp?v=${WEDDING_TEXTURE_VERSION}`) : null,
+    ]).then(([person, anim, skin, cloth]) => ({ id, scene: person.scene, clips: anim.animations, skin, cloth }));
+    const portrait = look && weddingPhotoRigEnabled ? acquirePortrait(weddingPhotoRigUrl(look.reference, body)) : null;
+    const pending = portrait
+      ? portrait.pending.then(({ scene, animations }) => {
+        if (!animations.some((clip) => clip.name === 'walk')) throw new Error('Missing wedding walk animation');
+        return { id, scene, clips: animations, skin: null, cloth: null, reconstructed: true };
+      }).catch(loadOriginal)
+      : loadOriginal();
+    pending
+      .then((person) => { if (alive) setRig(person); })
+      .catch(() => { if (alive) setFailedId(id); });
     return () => {
       alive = false;
+      portrait?.release();
     };
   }, [id, body, priority]);
-  return rig;
+  return { rig: rig?.id === id ? rig : null, failed: failedId === id };
 }
 
 /**
@@ -86,6 +257,9 @@ export function RealPerson({
   castShadow = true,
   attire = 'none',
   priority = false,
+  portrait = false,
+  customFaceUrl,
+  onLoadStatus,
 }: {
   id: string;
   anim: string;
@@ -97,17 +271,46 @@ export function RealPerson({
   attire?: 'none' | 'gown';
   /** The couple always load, whatever the page's model budget */
   priority?: boolean;
+  portrait?: boolean;
+  /** Uploaded pre-aligned 512x512 portrait composited over the 3D head atlas */
+  customFaceUrl?: string | null;
+  onLoadStatus?: (status: 'loading' | 'ready' | 'error') => void;
 }) {
   const info = personInfo(id);
+  const wardrobe = weddingWardrobePerson(id);
   const body = info?.body ?? 'f';
-  const rig = useRig(id, body, priority);
+  const { rig, failed } = useRig(id, body, priority);
+  const mobilePreviewMode = useContext(MobileVenuePreviewContext);
+  const prepareAttachments = mobilePreviewMode === 'parallelAvatarAttachments';
+  const prepareShaders = mobilePreviewMode === 'parallelShaders' || prepareAttachments;
+  const { gl, scene, camera, invalidate } = useThree();
+  const [preparedObject, setPreparedObject] = useState<THREE.Group | null>(null);
+  const avatarGroup = useRef<THREE.Group>(null);
 
-  const { object, mixer, actions, lifeBones } = useMemo(() => {
-    if (!rig) return { object: null, mixer: null, actions: null, lifeBones: null };
+  const { object, mixer, actions, lifeBones, headBindings, ownedMaterials, ownedGeometries } = useMemo(() => {
+    const materials = new Set<THREE.Material>();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const heads: Array<{
+      mat: THREE.MeshStandardMaterial;
+      defaultMap: THREE.Texture | null;
+      baseImage: CanvasImageSource | null;
+    }> = [];
+    if (!rig) {
+      return {
+        object: null,
+        mixer: null,
+        actions: null,
+        lifeBones: null,
+        headBindings: heads,
+        ownedMaterials: materials,
+        ownedGeometries: geometries,
+      };
+    }
     const obj = cloneSkinned(rig.scene) as THREE.Group;
     const microNorm = detailNormal('micro');
     const fabricNorm = detailNormal('fabric');
     const fabricRough = detailRoughness('fabric');
+    const upgraded = new Map<THREE.Material, THREE.Material>();
 
     obj.traverse((o) => {
       const m = o as THREE.SkinnedMesh;
@@ -116,33 +319,80 @@ export function RealPerson({
       m.receiveShadow = true;
       m.frustumCulled = false; // skinned bounds do not follow the animation
       m.userData.realPerson = true;
+      if (rig.reconstructed) {
+        const original = m.material;
+        if (!Array.isArray(original) && original instanceof THREE.MeshStandardMaterial) {
+          const material = portrait
+            ? new THREE.MeshBasicMaterial({ map: original.map, toneMapped: false })
+            : new THREE.MeshStandardMaterial({
+              map: original.map,
+              color: '#c2beb6',
+              emissive: '#a49e96',
+              emissiveMap: original.map,
+              emissiveIntensity: 0.29,
+              roughness: 0.94,
+            });
+          materials.add(material);
+          m.material = material;
+        }
+        return;
+      }
+      if (wardrobe && !Array.isArray(m.material) && m.material.name.endsWith('_body')) {
+        m.geometry = fitBodyUnderDress(m.geometry, m.skeleton, wardrobe);
+      }
+      if (wardrobe && !Array.isArray(m.material) && /_(head|opacity)$/.test(m.material.name)) {
+        const geometry = fitHead(m.geometry, wardrobe);
+        if (geometry) {
+          m.geometry = geometry;
+          geometries.add(geometry);
+        }
+      }
 
       const upgradeMat = (mat: THREE.Material): THREE.Material => {
         const sm = mat as THREE.MeshStandardMaterial;
         if (!sm.isMeshStandardMaterial) return mat;
+        const cached = upgraded.get(sm);
+        if (cached) return cached;
         const label = `${m.name} ${sm.name}`.toLowerCase();
+        const bodyAtlas = wardrobe && sm.name.endsWith('_body');
+        const isHeadMat = sm.name.endsWith('_head');
+        const faceAtlas = wardrobe && isHeadMat;
+        const map = (bodyAtlas ? rig.cloth : faceAtlas ? rig.skin : null) ?? sm.map;
+        const baseImage = (sm.map?.image as CanvasImageSource | undefined) ?? null;
+        const normalMap = bodyAtlas && wardrobe.cut === 'ao-dai' ? fabricNorm : sm.normalMap;
         const isEye = label.includes('eye') || label.includes('cornea') || label.includes('teeth');
         const isHair = label.includes('hair') || label.includes('brow') || label.includes('lash');
-        const isSkin =
+        const isSkin = !bodyAtlas && (
           label.includes('skin') ||
           label.includes('head') ||
           label.includes('body') ||
           label.includes('face') ||
           label.includes('hand') ||
-          (!isEye && !isHair && !label.includes('cloth') && !label.includes('shirt') && !label.includes('pant') && !label.includes('dress') && !label.includes('shoe'));
+          (!isEye && !isHair && !label.includes('cloth') && !label.includes('shirt') && !label.includes('pant') && !label.includes('dress') && !label.includes('shoe')));
 
         if (IS_HANDHELD) {
-          sm.envMapIntensity = isEye ? 1.35 : 0.95;
-          sm.roughness = isEye ? 0.12 : isSkin ? 0.54 : 0.72;
-          return sm;
+          const mobile = sm.clone();
+          mobile.map = map;
+          mobile.normalMap = normalMap;
+          if (bodyAtlas && wardrobe.cut === 'ao-dai') mobile.normalScale.set(0.15, 0.15);
+          mobile.envMapIntensity = isEye ? 1.35 : 0.95;
+          mobile.roughness = isEye ? 0.12 : isSkin ? 0.54 : 0.72;
+          materials.add(mobile);
+          upgraded.set(sm, mobile);
+          if (isHeadMat) heads.push({ mat: mobile, defaultMap: map, baseImage });
+          return mobile;
         }
 
         const phys = new THREE.MeshPhysicalMaterial({
           name: sm.name,
           color: sm.color,
-          map: sm.map,
-          normalMap: sm.normalMap ?? (isSkin ? microNorm : isEye ? null : fabricNorm),
-          normalScale: sm.normalMap ? sm.normalScale : new THREE.Vector2(isSkin ? 0.12 : 0.22, isSkin ? 0.12 : 0.22),
+          map,
+          normalMap: normalMap ?? (isSkin ? microNorm : isEye ? null : fabricNorm),
+          normalScale: faceAtlas
+            ? new THREE.Vector2(0.22, 0.22)
+            : normalMap === sm.normalMap && sm.normalMap
+              ? sm.normalScale
+              : new THREE.Vector2(isSkin ? 0.12 : 0.16, isSkin ? 0.12 : 0.16),
           roughnessMap: sm.roughnessMap ?? (!isSkin && !isEye ? fabricRough : null),
           roughness: isEye ? 0.08 : isHair ? 0.46 : isSkin ? 0.52 : 0.76,
           metalness: isEye ? 0.02 : sm.metalness * 0.4,
@@ -160,6 +410,9 @@ export function RealPerson({
           clearcoatRoughness: isEye ? 0.04 : 0.38,
           envMapIntensity: isEye ? 1.55 : isSkin ? 0.95 : 0.88,
         });
+        materials.add(phys);
+        upgraded.set(sm, phys);
+        if (isHeadMat) heads.push({ mat: phys, defaultMap: map, baseImage });
         return phys;
       };
 
@@ -168,21 +421,103 @@ export function RealPerson({
 
     const mx = new THREE.AnimationMixer(obj);
     const acts = new Map<ClipName, THREE.AnimationAction>();
+    const hasRootMotionHelper = !!obj.getObjectByName('MotionExtractionHelper');
     rig.clips.forEach((clip) => {
-      const a = mx.clipAction(clip);
+      const playable = hasRootMotionHelper ? clip : new THREE.AnimationClip(
+        clip.name, clip.duration, clip.tracks.filter((track) => !track.name.startsWith('MotionExtractionHelper.')), clip.blendMode,
+      );
+      const a = mx.clipAction(playable);
       a.setLoop(THREE.LoopRepeat, Infinity);
       acts.set(clip.name as ClipName, a);
     });
+    // Snapshot clean upright metric bone inverses from idle t=0 so WeddingGarments bind as true SkinnedMeshes.
+    const idleClip = acts.get('idle');
+    let primarySkel: THREE.Skeleton | null = null;
+    obj.traverse((node) => {
+      const sm = node as THREE.SkinnedMesh;
+      if (!primarySkel && sm.isSkinnedMesh && !Array.isArray(sm.material) && sm.material.name.endsWith('_body')) {
+        primarySkel = sm.skeleton;
+      }
+    });
+    if (idleClip && primarySkel) {
+      idleClip.reset().setEffectiveWeight(1).play();
+      idleClip.time = 0;
+      mx.update(0);
+      obj.updateMatrixWorld(true);
+      const skelRef = primarySkel as THREE.Skeleton;
+      obj.userData.primaryBodySkeleton = skelRef;
+      obj.userData.garmentBindInverses = skelRef.bones.map((bone) => bone.matrixWorld.clone().invert());
+      mx.stopAllAction();
+    }
     const bones = {
-      head: obj.getObjectByName('Bip01_Head'),
-      neck: obj.getObjectByName('Bip01_Neck'),
-      spine: obj.getObjectByName('Bip01_Spine1') ?? obj.getObjectByName('Bip01_Spine'),
+      head: obj.getObjectByName(rig.reconstructed ? 'Wedding_head' : 'Bip01_Head'),
+      neck: obj.getObjectByName(rig.reconstructed ? 'Wedding_neck' : 'Bip01_Neck'),
+      spine: rig.reconstructed
+        ? obj.getObjectByName('Wedding_chest')
+        : obj.getObjectByName('Bip01_Spine1') ?? obj.getObjectByName('Bip01_Spine'),
     };
-    return { object: obj, mixer: mx, actions: acts, lifeBones: bones };
-  }, [rig, castShadow]);
+    return { object: obj, mixer: mx, actions: acts, lifeBones: bones, headBindings: heads, ownedMaterials: materials, ownedGeometries: geometries };
+  }, [rig, castShadow, portrait, wardrobe]);
+
+  useEffect(() => {
+    if (!headBindings.length) return;
+    if (!customFaceUrl) {
+      let changed = false;
+      for (const b of headBindings) {
+        if (b.mat.map !== b.defaultMap) {
+          b.mat.map = b.defaultMap;
+          b.mat.needsUpdate = true;
+          changed = true;
+        }
+      }
+      if (changed) invalidate();
+      return;
+    }
+    let alive = true;
+    const baseId = wardrobe?.baseId ?? id;
+    for (const b of headBindings) {
+      if (!b.baseImage) continue;
+      composeCustomHeadTexture(b.baseImage, baseId, customFaceUrl)
+        .then((tex) => {
+          if (!alive) return;
+          b.mat.map = tex;
+          b.mat.needsUpdate = true;
+          invalidate();
+        })
+        .catch(() => {
+          // Fall back cleanly to default head texture on error
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [customFaceUrl, headBindings, wardrobe, id, invalidate]);
+
+  useEffect(() => () => {
+    ownedMaterials.forEach((material) => material.dispose());
+    ownedGeometries.forEach((geometry) => geometry.dispose());
+    if (rig?.reconstructed) object?.traverse((node) => {
+      if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
+    });
+  }, [object, ownedGeometries, ownedMaterials, rig?.reconstructed]);
 
   const current = useRef<ClipName | null>(null);
   const phase = useRef(Math.random() * 10);
+  const pace = Number(object?.userData.weddingWalkSpeed);
+  const clipSpeed = Number.isFinite(pace) && pace > 0 ? pace : WALK_CLIP_SPEED;
+  const gazeAmount = rig?.reconstructed ? (portrait ? 0 : 0.35) : 1;
+  const holdingGlass = anim === 'drink' || anim === 'cheers';
+  const hasWardrobe = !rig?.reconstructed && !!wardrobe && (wardrobe.cut !== 'suit' || usesWeddingBowTie(wardrobe));
+  const hasLegacyGown = !wardrobe && attire === 'gown';
+  const hasAttachments = hasWardrobe || hasLegacyGown || holdingGlass;
+  const prepareFullAvatar = prepareAttachments && hasAttachments;
+
+  useEffect(() => {
+    if (!prepareShaders || !object) return;
+    // Leave the stylized model in place until the skinned model can render.
+    const model = prepareFullAvatar ? avatarGroup.current : object;
+    if (model) return preparePreviewShaders(gl, scene, camera, model, () => setPreparedObject(object));
+  }, [camera, gl, object, prepareFullAvatar, prepareShaders, scene]);
 
   useEffect(() => {
     if (!mixer || !actions) return;
@@ -217,18 +552,18 @@ export function RealPerson({
       current.current = want;
     }
     const walk = actions.get('walk');
-    if (walk) walk.timeScale = THREE.MathUtils.clamp(m.speed / WALK_CLIP_SPEED, 0.6, 1.8);
+    if (walk) walk.timeScale = THREE.MathUtils.clamp(m.speed / clipSpeed, 0.6, 1.8);
     mixer.update(Math.min(dt, 0.1));
 
     // Living micro-motion: subtle desynchronized head gaze, neck tilt and breathing posture
     if (lifeBones && want !== 'walk') {
       const t = performance.now() * 0.001 + phase.current * 3.7;
       if (lifeBones.head) {
-        lifeBones.head.rotation.y += Math.sin(t * 0.55) * 0.085 + Math.sin(t * 1.2) * 0.025;
-        lifeBones.head.rotation.z += Math.cos(t * 0.42) * 0.035;
+        lifeBones.head.rotation.y += (Math.sin(t * 0.55) * 0.085 + Math.sin(t * 1.2) * 0.025) * gazeAmount;
+        lifeBones.head.rotation.z += Math.cos(t * 0.42) * 0.035 * gazeAmount;
       }
       if (lifeBones.neck) {
-        lifeBones.neck.rotation.y += Math.sin(t * 0.55) * 0.04;
+        lifeBones.neck.rotation.y += Math.sin(t * 0.55) * 0.04 * gazeAmount;
       }
       if (lifeBones.spine) {
         lifeBones.spine.rotation.x += Math.sin(t * 1.45) * 0.018;
@@ -236,15 +571,21 @@ export function RealPerson({
     }
   });
 
-  const holdingGlass = anim === 'drink' || anim === 'cheers';
-  if (!object) return <>{fallback}</>;
-  if (attire === 'gown' || holdingGlass) {
+  const modelReady = !prepareShaders || preparedObject === object;
+  const status = failed ? 'error' : object && modelReady ? 'ready' : 'loading';
+  useEffect(() => { onLoadStatus?.(status); }, [onLoadStatus, status]);
+  if (!object || (!modelReady && !prepareFullAvatar)) return <>{fallback}</>;
+  if (hasAttachments) {
     return (
-      <group>
-        <primitive object={object} />
-        {attire === 'gown' && <BridalGown person={object} />}
-        {holdingGlass && <ToastGlass person={object} />}
-      </group>
+      <>
+        {!modelReady && fallback}
+        <group ref={avatarGroup} visible={modelReady}>
+          <primitive object={object} />
+          {hasWardrobe && <WeddingGarments look={wardrobe} person={object} castShadow={castShadow} />}
+          {hasLegacyGown && <BridalGown person={object} />}
+          {holdingGlass && <ToastGlass person={object} />}
+        </group>
+      </>
     );
   }
   return <primitive object={object} />;
@@ -265,12 +606,13 @@ function ToastGlass({ person }: { person: THREE.Object3D }) {
         person.getObjectByName('Bip01_R_Finger21') ??
         person.getObjectByName('Bip01_R_Finger11') ??
         person.getObjectByName('Bip01_R_Finger1') ??
-        person.getObjectByName('Bip01_R_Hand'),
+        person.getObjectByName('Bip01_R_Hand') ??
+        person.getObjectByName('Wedding_handR'),
       thumb:
         person.getObjectByName('Bip01_R_Finger02') ??
         person.getObjectByName('Bip01_R_Finger01') ??
         person.getObjectByName('Bip01_R_Finger0'),
-      hand: person.getObjectByName('Bip01_R_Hand'),
+      hand: person.getObjectByName('Bip01_R_Hand') ?? person.getObjectByName('Wedding_handR'),
     }),
     [person],
   );

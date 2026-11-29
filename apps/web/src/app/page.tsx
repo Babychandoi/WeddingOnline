@@ -167,13 +167,26 @@ export default function HomePage() {
             </Link>
 
             <Link
-              href="/dashboard/minh-va-linh"
+              href="/dashboard"
+              className="group flex items-center justify-between rounded-2xl border border-rose-200/80 bg-gradient-to-r from-rose-50/80 to-amber-50/70 p-4 transition hover:from-rose-100/80 hover:to-amber-100/70"
+            >
+              <div>
+                <p className="text-sm font-bold text-rose-950">Không Gian &amp; Thiệp Của Tôi</p>
+                <p className="mt-0.5 text-xs text-rose-900/80">
+                  Quản lý Sảnh 3D, chỉnh Cô dâu &amp; ghép mặt, sửa Thiệp 2D / 3D
+                </p>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-rose-700 transition group-hover:translate-x-0.5" />
+            </Link>
+
+            <Link
+              href="/dashboard/minh-va-linh?tab=setup"
               className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/80 p-4 transition hover:bg-slate-100"
             >
               <div>
                 <p className="text-sm font-bold text-slate-900">Bảng Quản Trị Chủ Tiệc &amp; Studio</p>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Kéo thả Grid-Snap 60×60, mời MC &amp; Sổ Kỷ Niệm A4
+                  Chỉnh Cô dâu 3D, Grid-Snap 60×60 &amp; Sổ Kỷ Niệm A4
                 </p>
               </div>
               <ArrowRight className="h-4 w-4 shrink-0 text-slate-500 transition group-hover:translate-x-0.5" />

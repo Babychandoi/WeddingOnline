@@ -68,6 +68,10 @@ function Create3DInvitation() {
     const chosen = INVITATION_3D_TEMPLATES.find((t) => t.id === templateId);
     return chosen && !base.some((t) => t.id === chosen.id) ? [chosen, ...base] : base;
   }, [cat3d, templateId]);
+  const selectedIndex = filtered3d.findIndex((template) => template.id === templateId);
+  const visible3d = selectedIndex >= shown3d
+    ? [filtered3d[selectedIndex], ...filtered3d.slice(0, shown3d - 1)]
+    : filtered3d.slice(0, shown3d);
 
   const pickedRef = React.useRef<PickedPhoto[]>([]);
   pickedRef.current = picked;
@@ -215,7 +219,7 @@ function Create3DInvitation() {
   if (authChecked && !authUser) {
     return (
       <OAuthModal
-        title="Đăng nhập để tạo thiệp cưới 3D"
+        title="Đăng nhập để tạo bản nháp thiệp 3D"
         subtitle="Thiệp 3D gắn với tài khoản Google của bạn để sửa nội dung, xem khách xác nhận tham dự và giữ bản quyền ảnh."
         onAuthenticated={(u) => setAuthUser(u)}
       />
@@ -247,7 +251,7 @@ function Create3DInvitation() {
             </span>
             <h1 className="mt-2 font-serif text-3xl font-bold leading-tight text-rose-950 sm:text-4xl">Tạo Thiệp Cưới 3D Dạo Bước</h1>
             <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-slate-600">
-              Thiết kế hoàn toàn miễn phí bản nháp với đầy đủ chuyển cảnh camera đa trạm &amp; cần điều khiển đi dạo 3D; chỉ thanh toán khi phát hành gửi khách.{' '}
+              Bạn có thể lưu bản nháp và xem trước thiệp. Để phát hành cho khách, cần gói thiệp 3D hoặc gói sảnh cưới có kèm thiệp.{' '}
               <Link href="/thiep-cuoi/tao" className="font-bold text-rose-700 underline underline-offset-4">
                 Tạo Thiệp 2D (99k/tháng · 599k trọn đời) →
               </Link>
@@ -311,7 +315,7 @@ function Create3DInvitation() {
                 ))}
               </div>
               <div role="radiogroup" aria-label="Mẫu thiệp cưới 3D" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                {filtered3d.slice(0, shown3d).map((t) => (
+                {visible3d.map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -441,7 +445,7 @@ function Create3DInvitation() {
               className="mt-6 inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-rose-700 text-base font-bold text-white shadow-[0_12px_26px_-12px_rgba(136,19,55,0.8)] transition hover:bg-rose-600 disabled:opacity-50"
             >
               {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Sparkles className="h-5 w-5" />}
-              {submitting ? progress || 'Đang dựng thiệp 3D…' : 'Tạo Thiệp Cưới 3D Miễn Phí'}
+              {submitting ? progress || 'Đang lưu bản nháp…' : 'Lưu bản nháp thiệp 3D'}
             </button>
           </form>
 

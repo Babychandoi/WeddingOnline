@@ -28,6 +28,8 @@ import type {
   GiftLedgerRecord,
   GuestbookEntryRecord,
   InvitationRsvpRecord,
+  ManageableMemberRole,
+  ManageableWeddingItem,
   PartnerVoucherRecord,
   PhotoAssetRecord,
   PhotoType,
@@ -213,6 +215,29 @@ const localJsonRepo = {
         );
       },
 
+  async listManageableWeddings(userId: string): Promise < ManageableWeddingItem[] > {
+        return getStore().query((db) => {
+          const allowedRoles = new Set<ManageableMemberRole>(['OWNER', 'BRIDE', 'GROOM', 'MC']);
+          const memberRoleByWedding = new Map<string, ManageableMemberRole>();
+          for (const m of db.members) {
+            if (m.userId === userId && allowedRoles.has(m.role as ManageableMemberRole)) {
+              memberRoleByWedding.set(m.weddingId, m.role as ManageableMemberRole);
+            }
+          }
+          return db.weddings
+            .filter((w) => w.ownerId === userId || memberRoleByWedding.has(w.id))
+            .map((w) => ({
+              wedding: w,
+              myRole: w.ownerId === userId ? ('OWNER' as const) : (memberRoleByWedding.get(w.id) ?? 'OWNER'),
+            }))
+            .sort(
+              (a, b) =>
+                Date.parse(b.wedding.updatedAt || b.wedding.createdAt) -
+                Date.parse(a.wedding.updatedAt || a.wedding.createdAt)
+            );
+        });
+      },
+
   async getWeddingBySlug(slug: string): Promise < WeddingRecord | null > {
           return getStore().query((db) => db.weddings.find((w) => w.slug === slug) ?? null);
         },
@@ -243,7 +268,6 @@ const localJsonRepo = {
                     const now = new Date();
                     const nowIso = now.toISOString();
                     const weddingId = newId('wed');
-                    const isTrial = input.tier === 'TRIAL_24H' && !input.invitationOnly;
                     const weddingDateMs = new Date(input.weddingDate).getTime();
                     const archiveAt = new Date(weddingDateMs + 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -255,10 +279,10 @@ const localJsonRepo = {
                       groomName: input.groomName,
                       ownerId: input.ownerId,
                       tier: input.tier,
-                      status: isTrial ? 'TRIAL_ACTIVE' : 'DRAFT',
+                      status: 'DRAFT',
                       weddingDate: input.weddingDate,
-                      trialExpiresAt: isTrial ? new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString() : null,
-                      archiveAt: isTrial || input.invitationOnly ? null : archiveAt,
+                      trialExpiresAt: null,
+                      archiveAt: input.tier === 'TRIAL_24H' || input.invitationOnly ? null : archiveAt,
                       invitationOnly: Boolean(input.invitationOnly),
                       archivedAt: null,
                       pinHash: null,
@@ -1035,6 +1059,7 @@ const localJsonRepo = {
                                       activeRepo().upsertOAuthUser(i),
                                     getUserById: (id: string) => activeRepo().getUserById(id),
                                     listWeddings: (ownerId?: string) => activeRepo().listWeddings(ownerId),
+                                    listManageableWeddings: (userId: string) => activeRepo().listManageableWeddings(userId),
                                     getWeddingBySlug: (slug: string) => activeRepo().getWeddingBySlug(slug),
                                     getWeddingById: (id: string) => activeRepo().getWeddingById(id),
                                     getSceneByWeddingId: (weddingId: string) => activeRepo().getSceneByWeddingId(weddingId),

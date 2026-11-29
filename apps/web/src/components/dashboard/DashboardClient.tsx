@@ -38,7 +38,18 @@ import { InvitationEditor } from './InvitationEditor';
 import { RoomSetupEditor } from './RoomSetupEditor';
 import { GiftReceivingSettings } from './GiftReceivingSettings';
 import { uploadWeddingPhoto } from '@/lib/uploadWeddingPhoto';
+import { invalidateAuthSummaryCache } from '../home/AdminStudioSlot';
 import { OAuthModal } from '../hall/OAuthModal';
+
+export type DashboardTab =
+  | 'builder'
+  | 'settings'
+  | 'photos'
+  | 'members'
+  | 'thiep'
+  | 'setup'
+  | 'printqr'
+  | 'ledger';
 
 interface DashboardClientProps {
   wedding: PublicWeddingDTO;
@@ -47,8 +58,8 @@ interface DashboardClientProps {
   photos: PhotoAssetRecord[];
   /** Server allows the dev/demo login (never on a production deployment). */
   devAuthEnabled: boolean;
-  /** Open on this tab (e.g. ?tab=thiep after picking an invitation template) */
-  initialTab?: 'thiep' | 'setup';
+  /** Open on this tab (e.g. ?tab=thiep or ?tab=setup) */
+  initialTab?: DashboardTab;
 }
 
 type MemberWithUser = WeddingMemberRecord & { userDisplayName: string };
@@ -63,7 +74,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
 }) => {
   const [wedding, setWedding] = useState(initialWedding);
   const [photos, setPhotos] = useState(initialPhotos);
-  const [tab, setTab] = useState<'builder' | 'settings' | 'photos' | 'members' | 'thiep' | 'setup' | 'printqr' | 'ledger'>(initialTab ?? (initialWedding.invitationOnly ? 'thiep' : 'builder'));
+  const [tab, setTab] = useState<DashboardTab>(initialTab ?? (initialWedding.invitationOnly ? 'thiep' : 'builder'));
   // One copy of the hall layout shared by the builder and the room setup tab
   const [layoutState, setLayoutState] = useState(layout);
   const [authUser, setAuthUser] = useState<{ id: string; displayName: string } | null>(null);
@@ -318,6 +329,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    invalidateAuthSummaryCache();
     setAuthUser(null);
     setHostAccessDenied(false);
   };
@@ -334,6 +346,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
     });
     const d = await res.json();
     if (res.ok && d.user) {
+      invalidateAuthSummaryCache();
       setAuthUser(d.user);
       setHostAccessDenied(false);
     }
@@ -368,7 +381,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
       <OAuthModal
         title="Đăng Nhập Quản Trị Đám Cưới"
         subtitle="Đăng nhập bằng tài khoản Chủ tiệc / Cô Dâu / Chú Rể để chỉnh sửa Sảnh 3D và xem Sổ Mừng Cưới."
-        onAuthenticated={(u) => setAuthUser(u)}
+        onAuthenticated={(u) => {
+          invalidateAuthSummaryCache();
+          setAuthUser(u);
+        }}
       />
     );
   }
@@ -423,6 +439,12 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
           <div>
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50/70 px-3 py-1 text-xs font-bold text-amber-900 transition hover:bg-amber-100"
+              >
+                ← Của tôi
+              </Link>
               <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-700">
                 {wedding.invitationOnly ? 'Thiệp cưới online' : `${TIER_CATALOG[wedding.tier].nameVi} • ${wedding.status}`}
               </span>
@@ -505,7 +527,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
           {(
             [
               { id: 'builder', label: 'Thiết Kế Sảnh 3D (Grid-Snap)', icon: Grid },
-              { id: 'setup', label: 'Setup Phòng Cưới', icon: Sparkles },
+              { id: 'setup', label: 'Setup Phòng & Cô Dâu 3D', icon: Sparkles },
               { id: 'settings', label: 'Cài Đặt & Lịch Auto-NPC', icon: Settings },
               { id: 'photos', label: 'Ảnh Cưới Triển Lãm', icon: ImageIcon },
               { id: 'members', label: 'Thành Viên, MC & Kiểm Duyệt', icon: Users },

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dbRepo } from '@dco/database';
 import { signHandoffToken, verifyHandoffToken } from '@dco/shared/server';
+import { resolveRequestOrigin } from '@/lib/runtimeEnv';
 import { SESSION_COOKIE_NAME, getSessionFromRequest, signSessionCookie } from '@/lib/session';
 
 export async function POST(req: NextRequest) {
@@ -23,14 +24,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  const baseUrl = resolveRequestOrigin(req);
   const token = req.nextUrl.searchParams.get('token');
   const payload = token ? verifyHandoffToken(token) : null;
   if (!payload) {
-    return NextResponse.redirect(new URL('/', req.url));
+    return NextResponse.redirect(new URL('/', baseUrl));
   }
   const user = await dbRepo.getUserById(payload.userId);
-  if (!user) {
-    return NextResponse.redirect(new URL('/', req.url));
+  if (!user || user.isLocked) {
+    return NextResponse.redirect(new URL('/', baseUrl));
   }
 
   const sessionToken = signSessionCookie({
@@ -39,7 +41,7 @@ export async function GET(req: NextRequest) {
     displayName: user.displayName,
   });
 
-  const dest = new URL(`/w/${encodeURIComponent(payload.slug)}`, req.url);
+  const dest = new URL(`/w/${encodeURIComponent(payload.slug)}`, baseUrl);
   if (payload.tableNo >= 0) {
     dest.searchParams.set('table', String(payload.tableNo));
   }
@@ -48,6 +50,7 @@ export async function GET(req: NextRequest) {
   res.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,
     sameSite: 'lax',
+    secure: baseUrl.startsWith('https://'),
     path: '/',
     maxAge: 7 * 24 * 60 * 60,
   });

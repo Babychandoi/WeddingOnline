@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { AndalusiaFountain } from './AndalusiaFountain';
 import { IS_HANDHELD } from './deviceTier';
@@ -14,7 +14,7 @@ export type ArchitectureStyle = 'ballroom' | 'shrine' | 'courtyard' | 'old-town'
 type Palette = { primary: string; secondary: string; accent: string; shadow: string };
 type Vec3 = [number, number, number];
 type Piece = { position: Vec3; rotation?: Vec3; scale: Vec3; color: string };
-type Geometry = 'block' | 'timber' | 'arch' | 'hip' | 'gable' | 'asian' | 'tile' | 'column' | 'spire' | 'dome' | 'glass' | 'light' | 'cloth' | 'sail' | 'plaster' | 'plasterArch' | 'glazedDome' | 'basin' | 'ivy';
+type Geometry = 'block' | 'masonry' | 'timber' | 'arch' | 'hip' | 'gable' | 'asian' | 'tile' | 'column' | 'spire' | 'dome' | 'glass' | 'light' | 'cloth' | 'sail' | 'plaster' | 'plasterArch' | 'plasterGable' | 'lancet' | 'lancetGlass' | 'glazedDome' | 'basin' | 'ivy';
 type Point = { x: number; z: number; yaw?: number; elevation?: number };
 type Batch = Partial<Record<Geometry, Piece[]>>;
 type Builder = { parts: Batch; pick: () => number; palette: Palette };
@@ -45,6 +45,10 @@ function roundedArch() {
 }
 
 const ARCH = roundedArch();
+
+const lancetShape = new THREE.Shape().moveTo(-0.5, 0).lineTo(-0.5, 0.63)
+  .quadraticCurveTo(-0.44, 0.83, 0, 1).quadraticCurveTo(0.44, 0.83, 0.5, 0.63).lineTo(0.5, 0).closePath();
+const LANCET = new THREE.ExtrudeGeometry(lancetShape, { depth: 1, bevelEnabled: false, curveSegments: 12 });
 
 function roofGeometry(tipo: 'gable' | 'hip' | 'asian') {
   const wide = tipo === 'gable' ? 0.5 : 0.32;
@@ -117,10 +121,12 @@ function at(builder: Builder, point: Point = { x: 0, z: 0 }) {
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
   return (kind: Geometry, x: number, y: number, z: number, scale: Vec3, color: string, tilt = 0, roll = 0) => {
-    (builder.parts[kind] ??= []).push({
+    const piece: Piece = {
       position: [point.x + x * cos + z * sin, (point.elevation ?? 0) + y, point.z - x * sin + z * cos],
       scale, color, rotation: [tilt, yaw, roll],
-    });
+    };
+    (builder.parts[kind] ??= []).push(piece);
+    return piece;
   };
 }
 
@@ -487,7 +493,190 @@ function mediterraneanTown(builder: Builder, santorini: boolean) {
   }
 }
 
+type OldTownHouse = [x: number, z: number, grade: number, width: number, depth: number, height: number, pitch: number, yaw?: number];
+
+const DUBROVNIK_HOUSES: OldTownHouse[] = [
+  // Lower town behind the sea wall. The wide harbour buildings interrupt the narrower houses.
+  [-22.3, -62.6, 2.0, 6.2, 5.6, 4.6, 1.0, 0.08], [-15.6, -60.3, 2.5, 5.9, 5.7, 4.8, 1.4],
+  [-10.5, -61.8, 2.1, 3.9, 5.5, 4.0, 1.1, 0.15], [-5.3, -58.7, 1.85, 5.3, 5.6, 4.15, 0.94, -0.09],
+  [2.1, -57.4, 1.6, 7.4, 5.3, 3.65, 0.86, -0.10], [8.6, -56.9, 1.8, 4.7, 4.6, 3.8, 0.87, -0.15],
+  [14.0, -57.0, 2.3, 4.2, 6.0, 3.9, 1.22], [19.9, -54.7, 1.8, 6.1, 5.9, 4.1, 1.05, -0.16],
+  [27.5, -54.1, 2.2, 7.4, 5.2, 3.45, 0.94, -0.20], [34.8, -55.2, 2.65, 5.6, 4.7, 4.45, 1.06],
+  [40.9, -56.9, 2.75, 5.6, 6.0, 4.3, 1.05, 0.12], [48.2, -55.5, 3.0, 6.0, 4.8, 4.0, 0.90],
+  // Middle terraces alternate shallow blocks and narrow buildings with a gable turned to the bay.
+  [-18.8, -69.7, 2.9, 8.0, 6.3, 4.15, 0.85, 0.12], [-11.5, -69.2, 3.0, 4.6, 6.0, 4.5, 1.10],
+  [-5.2, -67.6, 3.4, 7.1, 6.0, 4.3, 1.17, -0.16], [2.8, -68.3, 3.1, 6.0, 6.4, 4.6, 1.02],
+  [9.4, -65.6, 3.16, 5.9, 5.46, 4.9, 1.08, -0.07], [15.8, -65.6, 3.35, 5.1, 5.46, 4.75, 1.3],
+  [22.9, -64.4, 3.45, 6.5, 5.9, 4.35, 1.18, -0.12], [31.0, -63.6, 3.65, 7.0, 5.3, 4.82, 1.10],
+  [38.9, -65.1, 3.74, 6.0, 5.75, 4.9, 1.1, 0.17], [46.0, -64.3, 3.95, 5.1, 5.3, 4.4, 0.92],
+  // Broad roofs and a low ridge close the silhouette.
+  [-16.4, -79.0, 3.55, 9.9, 6.75, 4.7, 1.1], [-4.3, -76.6, 4.15, 10.8, 7.4, 4.65, 1.21, -0.10],
+  [6.7, -78.9, 4.3, 8.9, 6.65, 4.58, 1.13], [18.2, -74.9, 4.55, 10.1, 5.95, 4.8, 0.91, -0.08],
+  [27.0, -74.4, 4.65, 6.1, 6.4, 4.4, 0.91], [35.7, -76.0, 4.9, 9.2, 6.8, 4.65, 1.02, 0.07],
+  [45.9, -73.4, 5.2, 7.6, 5.2, 4.35, 1.07, -0.17],
+];
+
+function dubrovnikOldTown(builder: Builder) {
+  const random = seeded(83421);
+  const facades = ['#a7a19b', '#b4aa9f', '#aba39b', '#c0b6ab', '#9b9894', '#b2a298'];
+  const tiles = ['#996254', '#855950', '#9e6b5d', '#8e5a50', '#a06d5c'];
+  DUBROVNIK_HOUSES.forEach(([x, z, grade, width, depth, height, pitch, yaw = 0], index) => {
+    const facade = facades[(index * 7) % facades.length];
+    const trim = shade(facade, 1.16);
+    const roofColor = index === 22 || index === 23 ? '#6b6264' : tiles[(index * 3) % tiles.length];
+    const add = at(builder, { x, z, elevation: grade, yaw });
+    add('masonry', 0, -grade * 0.54, 0, [width + 0.14, grade * 1.13, depth + 0.15], shade(facade, 0.82));
+    add('masonry', 0, height / 2, 0, [width, height, depth], facade);
+    add('plaster', 0, height - 0.075, 0, [width + 0.14, 0.098, depth + 0.13], shade(facade, 0.92));
+    const turned = index % 5 === 2 || index === 6;
+    const roofAdd = turned ? at(builder, { x, z, elevation: grade, yaw: yaw + Math.PI / 2 }) : add;
+    const roofW = turned ? depth : width;
+    const roofD = turned ? width : depth;
+    const gabled = turned || index % 4 === 0;
+    roof(roofAdd, height + 0.04, roofW + 0.20, roofD + 0.30, pitch, gabled ? 'gable' : 'hip', roofColor, false);
+    if (gabled) for (const side of [-1, 1]) {
+      roofAdd('plasterGable', side * (roofW * 0.5 + 0.111), height + 0.04, 0, [0.042, pitch * 0.94, roofD + 0.16], facade);
+    }
+    if (index % 4 !== 0) {
+      const chimneyX = width * (0.14 + random() * 0.25);
+      const chimneyZ = -depth * 0.18;
+      const chimneyY = height + pitch * 0.80;
+      add('masonry', chimneyX, chimneyY, chimneyZ, [0.39, 1.02, 0.45], shade(facade, 0.94));
+      add('plaster', chimneyX, chimneyY + 0.54, chimneyZ, [0.51, 0.08, 0.54], trim);
+    }
+
+    const fronts = [
+      { dx: 0, dz: depth / 2, facing: 0, length: width, rear: false },
+      { dx: width / 2, dz: 0, facing: Math.PI / 2, length: depth, rear: true },
+      { dx: 0, dz: -depth / 2, facing: Math.PI, length: width, rear: true },
+      { dx: -width / 2, dz: 0, facing: -Math.PI / 2, length: depth, rear: true },
+    ];
+    for (const { dx, dz, facing, length, rear } of fronts) {
+      const face = at(builder, { x: x + dx * Math.cos(yaw) + dz * Math.sin(yaw),
+        z: z - dx * Math.sin(yaw) + dz * Math.cos(yaw), elevation: grade, yaw: yaw + facing });
+      for (const edge of [-1, 1]) {
+        const courses = Math.ceil(height / 0.32);
+        for (let course = 0; course < courses; course++) {
+          const corner = course % 2 ? 0.29 : 0.19;
+          const y = (course + 0.50) * height / courses;
+          face('masonry', edge * (length * 0.50 - corner * 0.5 - 0.022), y, 0.022,
+            [corner, height / courses - 0.016, 0.050], shade(facade, course % 3 ? 1.055 : 1.12));
+        }
+      }
+      const bays = Math.max(1, Math.floor(length / (rear ? 2.9 : 1.62)));
+      const floors = height > 4.3 && index % 4 !== 0 ? 2 : 1;
+      for (let floor = 0; floor < floors; floor++) for (let bay = 0; bay < bays; bay++) {
+        const px = ((bay + 0.5) / bays - 0.5) * length * (rear ? 0.82 : 0.88);
+        const py = height - 0.96 - (floors - floor - 1) * 1.57 + random() * 0.16;
+        const w = (0.38 + random() * 0.22) * (rear ? 0.79 : 1);
+        const h = 0.69 + random() * 0.32;
+        face('plaster', px, py, 0.024, [w + 0.14, h + 0.12, 0.072], trim);
+        const warm = !rear && index % 6 === 3 && bay === 0;
+        face(warm ? 'light' : 'glass', px, py, 0.071, [w, h, 0.032], warm ? '#cc9d77' : '#505259');
+        face('plaster', px, py - h * 0.53, 0.085, [w + 0.19, 0.075, 0.15], trim);
+        if (!rear && index % 3 !== 0) for (const side of [-1, 1]) {
+          face('timber', px + side * (w * 0.64 + 0.043), py, 0.073, [w * 0.32, h * 0.98, 0.078], index % 4 === 0 ? '#676e65' : '#675c52');
+        }
+      }
+      if (!rear) {
+        face('timber', width * (index % 2 ? 0.095 : -0.14), 0.82, 0.042, [0.76, 1.62, 0.075], '#636059');
+        face('masonry', width * (index % 2 ? 0.095 : -0.14), 0.10, 0.12, [0.98, 0.19, 0.25], trim);
+      }
+    }
+  });
+
+  for (const [x, z, grade, height, width] of [[20.4, -70.9, 3.7, 6.8, 1.32], [42.6, -68.9, 4.35, 10.35, 1.78]]) {
+    const add = at(builder, { x, z, elevation: grade });
+    const paleStone = '#b0aaa1';
+    const bell = height - 1.5;
+    add('masonry', 0, (bell - grade) * 0.5, 0, [width, grade + bell, width], paleStone);
+    add('plaster', 0, bell - 0.08, 0, [width * 1.14, 0.16, width * 1.14], '#c1b8a9');
+    for (const a of [-1, 1]) for (const b of [-1, 1]) {
+      add('masonry', a * width * 0.39, bell + 0.56, b * width * 0.39, [width * 0.22, 1.15, width * 0.22], paleStone);
+    }
+    add('plasterArch', 0, bell + 0.06, width * 0.48, [width * 0.64, 1.05, 0.17], paleStone);
+    add('plaster', 0, height - 0.23, 0, [width * 1.11, 0.28, width * 1.11], '#bcb1a4');
+    add('glazedDome', 0, height - 0.1, 0, [width * 0.89, 1.67, width * 0.89], '#695d57');
+    add('spire', 0, height + 0.67, 0, [0.19, 0.55, 0.19], '#777068');
+  }
+}
+
+function dubrovnikWaterfront(builder: Builder) {
+  const { pick } = builder;
+  const limestone = '#a6a098';
+  const coping = '#bcb3a4';
+  const mortar = '#777573';
+  const walls = [
+    { x: -24.4, z: -53.8, yaw: 0.13, width: 15.6, depth: 13.4, height: 7.3 },
+    { x: -12.0, z: -52.2, yaw: 0.04, width: 10.8, depth: 11.2, height: 6.3 },
+    { x: 2.2, z: -50.2, yaw: -0.15, width: 16.1, depth: 12.6, height: 4.9 },
+    { x: 10.15, z: -45.6, yaw: -0.22, width: 3.8, depth: 5.6, height: 4.2 },
+    { x: 20.0, z: -43.7, yaw: -0.28, width: 16.0, depth: 7.9, height: 4.3 },
+  ];
+  for (const { x, z, yaw, width, depth, height } of walls) {
+    const add = at(builder, { x, z, yaw, elevation: -0.9 });
+    const face = depth * 0.5;
+    add('plaster', 0, height * 0.5, 0, [width, height, depth], mortar);
+    add('masonry', 0, 0.86, 0, [width + 0.75, 1.9, depth + 0.75], '#817e79');
+    add('plaster', 0, height + 0.06, 0, [width + 0.30, 0.27, depth + 0.32], coping);
+    const courses = Math.ceil(height / (IS_HANDHELD ? 0.34 : 0.26));
+    const horizontal = Math.ceil(width / (IS_HANDHELD ? 0.77 : 0.55));
+    const lateral = Math.ceil(depth / (IS_HANDHELD ? 0.78 : 0.66));
+    for (let row = 0; row < courses; row++) {
+      const y = (row + 0.5) / courses * height;
+      const rise = height / courses;
+      for (const side of [-1, 1]) {
+        let from = -width * 0.5;
+        for (let j = 0; from < width * 0.5 - 0.04; j++) {
+          const span = width / horizontal * (j === 0 && row % 2 ? 0.47 : 0.63 + pick() * 0.71);
+          const to = Math.min(width * 0.5, from + span);
+          const tint = shade(limestone, 0.77 + pick() * 0.31 - (y < 1.3 ? 0.12 : 0));
+          const relief = 0.026 + pick() * 0.030;
+          add('masonry', (from + to) / 2, y + (pick() - 0.5) * 0.016, side * (face + relief),
+            [to - from - 0.017, rise - 0.022 - pick() * 0.014, 0.084], tint);
+          from = to;
+        }
+        for (let j = 0; j < lateral; j++) {
+          const w = depth / lateral;
+          const center = (j + 0.5) * w - face + (row % 2 ? w * 0.17 : -w * 0.17);
+          add('masonry', side * (width * 0.5 + 0.032), y, center, [0.089, rise - 0.028, w - 0.028], shade(limestone, 0.76 + pick() * 0.31));
+        }
+      }
+    }
+    for (const side of [-1, 1]) {
+      const n = Math.floor(width / 1.43);
+      for (let j = 0; j < n; j++) {
+        add('plaster', (j - (n - 1) / 2) * 1.43, height + 0.30, side * (face - 0.10), [0.82, 0.39, 0.57], shade(coping, 0.84 + pick() * 0.30));
+      }
+    }
+    for (let j = 0; j < 5; j++) {
+      const wx = (j - 2) * width * 0.175;
+      const wy = height * (j % 2 ? 0.69 : 0.52);
+      add('masonry', wx, wy, face + 0.098, [0.52, 0.88, 0.13], '#746c64');
+      add('plaster', wx, wy + 0.04, face + 0.174, [0.29, 0.60, 0.026], '#44484d');
+    }
+  }
+
+  dubrovnikOldTown(builder);
+
+  const watchHouse = at(builder, { x: 25.8, z: -27.3, elevation: 0.32, yaw: -0.42 });
+  blockHouse(watchHouse, 11.8, 4.9, 7.4, { wall: '#9e9489', trim: coping, roof: '#a05e4d', frame: '#5e564d' }, 'hip', 4, false);
+  const breakwater = at(builder, { x: -22.6, z: -43.8, yaw: -0.13, elevation: -0.13 });
+  breakwater('plaster', 0, 0.23, 0, [19.2, 0.64, 2.15], '#666468');
+  breakwater('plaster', 0, 0.60, 0.16, [19.4, 0.15, 1.70], '#aaa298');
+  for (let i = 0; i < 32; i++) {
+    const x = -10.9 + i * 0.67;
+    breakwater('block', x, 0.13 * pick(), 1 + pick() * 0.60, [0.6 + pick() * 0.50, 0.43, 0.52], shade('#817d78', 0.66 + pick() * 0.45), 0.12 * pick(), pick() * 0.22);
+  }
+  breakwater('plaster', -8.8, 1.25, 0.20, [0.23, 1.24, 0.24], '#8f5749');
+  breakwater('light', -8.8, 1.89, 0.20, [0.20, 0.10, 0.20], '#b88563');
+}
+
 function housing(builder: Builder, variant: string, canal: boolean) {
+  if (variant === 'hr_dubrovnik') {
+    dubrovnikWaterfront(builder);
+    return;
+  }
   if (variant === 'tn_sidi_bou_said' || variant === 'gr_santorini') {
     mediterraneanTown(builder, variant === 'gr_santorini');
     return;
@@ -501,7 +690,6 @@ function housing(builder: Builder, variant: string, canal: boolean) {
   const venice = variant === 'it_venice';
   const pastel = variant === 'cu_havana' || variant === 'it_amalfi';
   const lisbon = variant === 'pt_lisbon';
-  const dubrovnik = variant === 'hr_dubrovnik';
   const night = variant === 'fr_paris' || variant === 'cz_prague';
   const varied = pastel ? ['#bd886b', '#d5b97a', '#88a283', '#c7909c', '#b7bba6'] : ['#bda484', '#cfbfa6', '#c19a89', '#b9aa91'];
   const facade = china ? '#e2ddc8' : '#c8b594';
@@ -543,12 +731,6 @@ function housing(builder: Builder, variant: string, canal: boolean) {
       const x = (j / 13 - 0.5) * width * 0.87;
       add('block', x, height * 0.51 + 0.39, depth * 0.5 + 0.11, [0.08, 0.08, 0.03], finish.frame, 0, Math.PI / 4);
     }
-  }
-  if (dubrovnik) {
-    const add = at(builder, { x: 0, z: -18.8 });
-    add('block', 0, 1.02, 0, [42.6, 2.05, 1.48], '#a59072');
-    for (let i = 0; i < 24; i++) add('block', (i - 11.5) * 1.78, 2.31, 0, [0.82, 0.60, 1.49], '#c8b697');
-    for (const side of [-1, 1]) add('tile', side * 16.5, 1.81, 0, [4.58, 3.64, 4.58], '#b9a98b');
   }
   if (!canal) return;
   const bank = at(builder, { x: 0, z: -27.4 });
@@ -755,13 +937,334 @@ function villa(builder: Builder, variant: string) {
   }
 }
 
+function vegasStreetContext(builder: Builder) {
+  const street = at(builder);
+  street('plaster', 25.8, -0.033, -61.65, [13.8, 0.032, 27.0], '#5c6065');
+  street('plaster', 33.83, 0.02, -43.7, [2.19, 0.135, 65.0], '#969599');
+  street('plaster', 32.86, 0.041, -43.7, [0.22, 0.155, 65.0], '#aca9a8');
+  street('plaster', 12.25, -0.026, -36.1, [16.1, 0.03, 12.9], '#626369');
+  for (let i = 0; i < 14; i++) {
+    const z = -14.8 - i * 4.28;
+    street('plaster', 33.85, 0.091, z, [2.07, 0.004, 0.022], '#77777c');
+    if (z < -46) street('plaster', 25.63, -0.013, z, [0.12, 0.007, 1.91], '#cbb18a');
+  }
+  for (let i = 0; i <= 5; i++) street('plaster', 5.4 + i * 2.42, -0.008, -38.70, [0.075, 0.009, 4.66], '#aaa89e');
+
+  // Low roadside buildings, with deeper recesses on the commercial frontage and plain service sides.
+  const rows = [
+    { x: -15.0, z: -42.3, yaw: -0.03, w: 12.2, d: 8.1, h: 4.9, wall: '#a5a4a0', trim: '#518c84', frontage: 'awning' },
+    { x: -1.4, z: -44.7, yaw: 0.01, w: 12.0, d: 8.9, h: 3.7, wall: '#b7aca0', trim: '#85837b', frontage: 'service' },
+    { x: 11.6, z: -47.0, yaw: 0, w: 10.8, d: 7.4, h: 4.05, wall: '#a4a198', trim: '#ccc1b2', frontage: 'office' },
+    { x: 40.2, z: -28.3, yaw: -Math.PI / 2, w: 8.4, d: 9.1, h: 3.75, wall: '#a39a8b', trim: '#7b837d', frontage: 'office' },
+    { x: 39.3, z: -39.5, yaw: -Math.PI / 2, w: 11.85, d: 7.7, h: 4.25, wall: '#ad9f8e', trim: '#6d7874', frontage: 'awning' },
+    { x: 42.05, z: -51.05, yaw: -Math.PI / 2, w: 9.25, d: 8.4, h: 3.35, wall: '#b0aaa1', trim: '#8a8a82', frontage: 'service' },
+    { x: 39.8, z: -63.1, yaw: -Math.PI / 2, w: 12.5, d: 8.1, h: 4.45, wall: '#7c6d65', trim: '#a39a8d', frontage: 'office' },
+  ] as const;
+  for (const { x, z, yaw, w, d, h, wall, trim, frontage } of rows) {
+    const add = at(builder, { x, z, yaw });
+    const front = d * 0.5;
+    add('masonry', 0, h / 2, 0, [w, h, d], wall);
+    add('plaster', 0, 0.13, 0, [w + 0.10, 0.24, d + 0.10], shade(wall, 0.77));
+    add('plaster', 0, h + 0.04, 0, [w + 0.20, 0.14, d + 0.19], shade(wall, 0.78));
+    add('masonry', 0, h + 0.29, front - 0.02, [w + 0.02, 0.49, 0.18], wall);
+    add('plaster', 0, h + 0.55, front + 0.015, [w + 0.17, 0.092, 0.27], trim);
+    for (const side of [-1, 1]) {
+      add('masonry', side * (w / 2 - 0.04), h + 0.17, 0, [0.14, 0.30, d], shade(wall, 0.94));
+    }
+    add('plaster', w * 0.18, h + 0.29, -d * 0.28, [0.93, 0.49, 0.79], '#8f8f8e');
+    add('plaster', w * 0.18, h + 0.56, -d * 0.28, [0.97, 0.074, 0.82], '#a29d97');
+
+    if (frontage === 'service') {
+      const bay = -w * 0.12;
+      add('plaster', bay, 1.51, front + 0.037, [w * 0.46, 2.83, 0.082], '#7d7872');
+      for (let i = 0; i < 12; i++) {
+        add('plaster', bay, 0.24 + i * 0.229, front + 0.088, [w * 0.45, 0.036, 0.027], '#a19a90');
+      }
+      add('plaster', w * 0.30, 1.12, front + 0.051, [0.94, 2.04, 0.11], '#838280');
+      continue;
+    }
+
+    const bays = w >= 10 ? 4 : 3;
+    const pane = w * 0.84 / bays;
+    const frame = '#8c8a85';
+    for (let i = 0; i < bays; i++) {
+      const wx = (i - (bays - 1) / 2) * pane;
+      const door = i === 1;
+      const span = pane * (door ? 0.63 : 0.90);
+      const lineY = door ? 1.24 : 1.62;
+      const glassH = door ? 2.25 : 1.47;
+      add('plaster', wx, lineY, front + 0.042, [span + 0.11, glassH + 0.14, 0.12], '#555651');
+      add('glass', wx, lineY, front + 0.108, [span, glassH, 0.035], i % 2 ? '#555f62' : '#6d7575');
+      add('plaster', wx, lineY + glassH * 0.28, front + 0.144, [span, 0.039, 0.045], frame);
+      if (door) {
+        add('plaster', wx + span * 0.33, 1.09, front + 0.166, [0.042, 0.17, 0.069], '#b9b5a9');
+        add('plaster', wx, 0.11, front + 0.19, [span + 0.32, 0.18, 0.46], '#9a9996');
+      } else {
+        add('plaster', wx, lineY, front + 0.14, [0.037, glassH, 0.045], frame);
+        add('plaster', wx, lineY - glassH * 0.51, front + 0.129, [span + 0.16, 0.075, 0.13], trim);
+      }
+    }
+    if (frontage === 'awning') {
+      const canopy = add('plaster', 0, 2.95, front + 0.43, [w * 0.90, 0.115, 1.08], trim);
+      const pitch = new THREE.Euler(0.15, yaw, 0, 'YXZ').reorder('XYZ');
+      canopy.rotation = [pitch.x, pitch.y, pitch.z];
+      add('plaster', 0, 2.85, front + 0.94, [w * 0.91, 0.19, 0.046], shade(trim, 0.89));
+      add('plaster', 0, 3.61, front + 0.065, [w * 0.80, 0.37, 0.065], shade(trim, 1.17));
+    }
+    for (const side of [-1, 1]) {
+      add('plaster', side * w * 0.46, 2.59, front + 0.105, [0.20, 0.19, 0.27], '#9f9d95');
+      add('plaster', side * (w / 2 + 0.019), 1.58, -d * 0.19, [0.053, 0.37, 0.45], shade(wall, 0.70));
+    }
+  }
+  for (const [x, z] of [[19.6, -38.1], [34.9, -24.4], [33.7, -56.8]]) {
+    const lamp = at(builder, { x, z });
+    lamp('plaster', 0, 2.47, 0, [0.14, 4.94, 0.14], '#535456');
+    lamp('plaster', 0, 4.89, 0, [0.92, 0.10, 0.11], '#535456');
+    for (const side of [-1, 1]) lamp('plaster', side * 0.39, 4.85, 0.075, [0.29, 0.13, 0.27], '#646665');
+  }
+}
+
+function vegasChapel(builder: Builder) {
+  const trim = '#73687d';
+  const wall = '#dfd8d3';
+  const shingles = '#9b9498';
+  const sideWall = '#af9288';
+  const base = at(builder, { x: -2.5, z: -25.45 });
+  plinth(base, 13.6, 9.6, 0.27, '#a4a0a0');
+  base('plaster', 0, 1.95, 0, [13.7, 3.6, 9.6], sideWall);
+  roof(base, 3.77, 14.28, 10.22, 2.18, 'gable', shingles, false);
+  const rear = at(builder, { x: -2.5, z: -30.28, yaw: Math.PI });
+  for (const x of [-5.2, -2.4, 0.4, 3.2]) {
+    casement(rear, x, 2.12, 0, 0.52, 1.02, { wall, trim, roof: shingles, frame: trim, window: '#51515b', paintedFrames: true });
+  }
+
+  const entry = at(builder, { x: -2.35, z: -21.65 });
+  const face = 3.26;
+  entry('plaster', 0, 2.03, 0, [8.55, 3.84, face * 2], wall);
+  const crossGable = at(builder, { x: -2.35, z: -21.60, yaw: Math.PI / 2 });
+  roof(crossGable, 3.99, 6.96, 8.98, 1.93, 'gable', shingles, false);
+  const gable = at(builder, { x: -2.35, z: -18.08, yaw: Math.PI / 2 });
+  gable('plasterGable', 0, 3.89, 0, [0.13, 2.02, 8.70], wall);
+  const gableFace = 3.67;
+  const fasciaLength = Math.hypot(4.45, 1.92);
+  for (const side of [-1, 1]) {
+    entry('plaster', side * 2.19, 4.94, gableFace, [fasciaLength, 0.17, 0.19], trim, 0, -side * Math.atan2(1.92, 4.45));
+  }
+  entry('plaster', 0, 4.58, gableFace - 0.022, [0.51, 0.77, 0.075], trim);
+  for (let i = 0; i < 6; i++) entry('plaster', 0, 4.27 + i * 0.12, gableFace + 0.030, [0.43, 0.033, 0.049], '#d9d4d0');
+  entry('plaster', 0, 1.58, face + 0.040, [1.91, 2.96, 0.11], trim);
+  entry('plaster', 0, 1.49, face + 0.12, [1.56, 2.67, 0.08], '#dbd8d7');
+  for (const y of [0.99, 1.99]) {
+    entry('plaster', 0, y, face + 0.173, [1.28, 0.76, 0.026], '#c7c3c3');
+    entry('plaster', 0, y, face + 0.195, [1.15, 0.65, 0.026], '#d1cece');
+  }
+  entry('plaster', 0.57, 1.52, face + 0.22, [0.071, 0.08, 0.075], '#947c4f');
+  entry('plaster', 0, 3.13, face + 0.101, [2.08, 0.16, 0.25], trim);
+  entry('plaster', 0, 0.115, face + 0.29, [2.41, 0.22, 0.73], '#65616a');
+  for (const x of [-2.82, 2.73]) {
+    entry('plaster', x, 2.17, face + 0.048, [1.63, 2.05, 0.12], '#aaa2aa');
+    for (const side of [-1, 1]) {
+      const wx = x + side * 0.37;
+      entry('lancet', wx, 1.27, face + 0.085, [0.69, 1.87, 0.105], trim);
+      entry('lancetGlass', wx, 1.32, face + 0.194, [0.525, 1.67, 0.055], '#535561');
+      for (const y of [1.85, 2.37]) entry('plaster', wx, y, face + 0.259, [0.52, 0.035, 0.042], '#c0b9c0');
+    }
+    entry('plaster', x, 3.28, face + 0.125, [1.79, 0.099, 0.19], trim);
+    entry('plaster', x, 1.11, face + 0.27, [1.08, 0.23, 0.29], '#82778d');
+    for (let j = 0; j < 7; j++) {
+      entry('plaster', x - 0.43 + j * 0.137, 1.24 + builder.pick() * 0.052, face + 0.255,
+        [0.17, 0.14, 0.20], j % 3 ? '#596040' : '#b59cbd');
+    }
+  }
+
+  const wing = at(builder, { x: 5.16, z: -22.0 });
+  wing('plaster', 0, 1.71, 0, [6.39, 3.40, 5.46], '#d4cfcb');
+  wing('plaster', 0, 3.36, 0, [6.55, 0.20, 5.62], trim);
+  for (let i = 0; i <= 21; i++) {
+    wing('plaster', -3.20 + i * 0.305, 3.74, 2.73, [0.092, 0.67, 0.09], '#8b7c95');
+  }
+  wing('plaster', 0, 3.93, 2.73, [6.52, 0.075, 0.10], trim);
+  for (const x of [-1.06, -0.31, 0.44]) {
+    wing('lancet', x, 1.22, 2.75, [0.72, 1.56, 0.12], trim);
+    wing('lancetGlass', x, 1.27, 2.88, [0.54, 1.39, 0.055], '#5e5e67');
+    wing('plaster', x, 1.86, 2.96, [0.54, 0.037, 0.05], '#a29aa6');
+  }
+
+  const steeple = at(builder, { x: -3.82, z: -24.65 });
+  steeple('plaster', 0, 5.85, 0, [1.55, 1.90, 1.53], '#81788a');
+  steeple('plaster', 0, 6.75, 0, [1.68, 0.24, 1.67], '#d9d4d5');
+  for (const s of [-1, 1]) for (const d of [-1, 1]) {
+    steeple('plaster', s * 0.62, 7.22, d * 0.60, [0.25, 0.87, 0.25], wall);
+  }
+  steeple('spire', 0, 7.62, 0, [1.48, 3.84, 1.46], '#8b7e92');
+  steeple('plaster', 0, 11.70, 0, [0.066, 0.67, 0.067], '#b8b4b8');
+  for (let i = 0; i < 8; i++) {
+    const angle = i * Math.PI / 4;
+    const ray = i % 2 === 0 ? 0.96 : 0.61;
+    steeple('plaster', -Math.sin(angle) * ray * 0.47, 12.10 + Math.cos(angle) * ray * 0.47, 0.012,
+      [0.031, ray, 0.029], '#c5c0c4', 0, angle);
+  }
+  steeple('plaster', 0, 12.10, 0.038, [0.28, 0.31, 0.11], '#b9b6b9', 0, Math.PI * 0.25);
+
+  const street = at(builder, { x: 0, z: 0 });
+  street('plaster', 25.8, -0.033, -14.2, [13.8, 0.032, 67.9], '#5c6065');
+  street('plaster', 17.5, 0.018, -14.2, [3.4, 0.132, 67.9], '#9d9c9e');
+  street('plaster', 19.13, 0.051, -14.2, [0.23, 0.19, 67.9], '#b2b0af');
+  street('plaster', 0.10, 0.028, -17.15, [30.95, 0.14, 3.8], '#aaa7a6');
+  street('plaster', -11.7, 0.027, -23.6, [6.3, 0.145, 11.1], '#958f91');
+  for (let i = 0; i < 17; i++) {
+    street('plaster', 17.44, 0.085, 18 - i * 4.02, [3.19, 0.005, 0.026], '#7c7b7e');
+    if (i % 2 === 0) street('plaster', 25.63, -0.013, 17 - i * 4.08, [0.12, 0.008, 2.00], '#d1b68a');
+  }
+  for (let i = 0; i < 11; i++) street('plaster', -14.2 + i * 2.85, 0.10, -17.2, [0.025, 0.006, 3.66], '#807e81');
+
+  const nextDoor = at(builder, { x: -17.7, z: -25.4 });
+  nextDoor('masonry', 0, 3.34, 0, [6.55, 6.70, 10.14], '#6e615e');
+  nextDoor('plaster', 0, 6.77, 0, [6.77, 0.19, 10.35], '#8d817b');
+  for (let row = 0; row < 28; row++) {
+    const y = (row + 0.5) * 0.226;
+    for (let i = 0; i < 12; i++) {
+      const x = (i - 5.5 + (row % 2 - 0.5) * 0.43) * 0.52;
+      nextDoor('masonry', x, y, 5.086, [0.50, 0.201, 0.053], shade('#6c605d', 0.84 + builder.pick() * 0.34));
+    }
+  }
+  vegasStreetContext(builder);
+
+  const parked = at(builder, { x: -10.9, z: -21.72, yaw: -0.15 });
+  parked('plaster', 0, 0.51, 0, [1.94, 0.50, 5.26], '#27272c');
+  parked('plaster', 0, 0.78, -0.31, [1.85, 0.25, 4.54], '#36353a');
+  parked('glass', 0, 1.04, -0.24, [1.66, 0.45, 2.96], '#333540');
+  parked('plaster', 0, 1.31, -0.30, [1.60, 0.16, 2.87], '#333239');
+  parked('plaster', 0, 0.42, 2.644, [1.89, 0.075, 0.117], '#9999a0');
+  for (const side of [-1, 1]) {
+    parked('plaster', side * 0.66, 0.625, 2.641, [0.32, 0.24, 0.044], '#81454d');
+    for (const z of [-1.62, 1.55]) {
+      parked('tile', side * 0.88, 0.335, z, [0.64, 0.25, 0.64], '#292829', 0, Math.PI / 2);
+    }
+  }
+
+  const garden = at(builder, { x: 9.2, z: -18.5 });
+  garden('plasterArch', -2.58, 0.07, -0.55, [1.91, 2.81, 0.28], '#e1dbda');
+  garden('plasterArch', -2.58, 0.07, -1.16, [1.91, 2.81, 0.25], '#cdc8c5');
+  for (const x of [-4.14, -1.16, 1.50, 4.46]) {
+    garden('plaster', x, 0.55, 1.47, [0.42, 1.13, 0.46], '#e2dbd8');
+    for (let k = 0; k < 5; k++) garden('plaster', x, 0.25 + k * 0.17, 1.708, [0.396, 0.019, 0.018], '#bcb6b9');
+    garden('plaster', x, 1.14, 1.47, [0.49, 0.115, 0.52], '#ece5df');
+  }
+  for (const [from, span] of [[-3.91, 2.53], [-0.93, 2.19], [1.73, 2.49]]) {
+    for (const y of [0.25, 0.81]) garden('plaster', from + span * 0.5, y, 1.46, [span, 0.049, 0.052], '#3a393c');
+    for (let i = 0; i <= 15; i++) garden('plaster', from + i * span / 15, 0.54, 1.46, [0.034, 0.69, 0.042], '#323234');
+  }
+  garden('plaster', 2.94, 0.62, -0.83, [2.94, 1.21, 1.16], '#383e31');
+  for (let i = 0; i < 39; i++) {
+    garden('plaster', 1.59 + builder.pick() * 2.72, 0.94 + builder.pick() * 0.26, -0.31 - builder.pick() * 0.98,
+      [0.20, 0.18, 0.22], i % 3 ? '#51563f' : '#494e3a', 0.18, 0.24);
+  }
+
+  for (const [x, z] of [[17.8, -23.7], [-11.4, -30.9], [18.9, -45.2]]) {
+    const pole = at(builder, { x, z });
+    pole('timber', 0, 5.25, 0, [0.23, 10.55, 0.23], '#615552');
+    for (const y of [8.65, 9.8, 10.24]) {
+      pole('timber', 0, y, 0, [2.21, 0.12, 0.13], '#5d504a');
+      for (const side of [-1, 1]) pole('plaster', side * 0.91, y + 0.088, 0, [0.13, 0.13, 0.14], '#65646a');
+    }
+  }
+  for (const [start, end] of [[[-11.4, -30.9], [17.8, -23.7]], [[17.8, -23.7], [18.9, -45.2]]]) {
+    const cable = (t: number, y: number, offset: number) => new THREE.Vector3(
+      THREE.MathUtils.lerp(start[0], end[0], t) + offset,
+      y - 2.75 * t * (1 - t), THREE.MathUtils.lerp(start[1], end[1], t));
+    for (const y of [8.74, 9.89, 10.33]) for (const offset of [-0.91, 0.91]) {
+      for (let i = 0; i < 14; i++) {
+        const a = cable(i / 14, y, offset);
+        const b = cable((i + 1) / 14, y, offset);
+        const d = b.clone().sub(a);
+        const m = a.lerp(b, 0.5);
+        const segment = at(builder, { x: m.x, z: m.z, elevation: m.y, yaw: -Math.atan2(d.z, d.x) });
+        segment('plaster', 0, 0, 0, [d.length() + 0.022, 0.028, 0.024], '#444047', 0, Math.atan2(d.y, Math.hypot(d.x, d.z)));
+      }
+    }
+  }
+}
+
+function VegasChapelSign() {
+  const { face, panel } = useMemo(() => {
+    if (typeof document === 'undefined') return { face: null, panel: null };
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 528;
+    const context = canvas.getContext('2d');
+    if (!context) return { face: null, panel: null };
+    context.fillStyle = '#d1ccd3';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.strokeStyle = '#5e5469';
+    context.lineWidth = 11;
+    context.beginPath();
+    context.ellipse(256, 115, 224, 108, 0, Math.PI, 2 * Math.PI);
+    context.lineTo(480, 505);
+    context.lineTo(32, 505);
+    context.closePath();
+    context.stroke();
+    context.fillStyle = '#b69b58';
+    context.fillRect(39, 383, 434, 114);
+    context.fillStyle = '#4f4559';
+    context.textAlign = 'center';
+    context.font = 'italic bold 31px Georgia';
+    context.fillText('Wee Kirk o’ the Heather', 256, 170);
+    context.font = 'bold 72px Georgia';
+    context.fillText('WEDDING', 256, 264);
+    context.fillText('CHAPEL', 256, 351);
+    context.font = 'bold 31px Arial';
+    context.fillText('MARRIAGE INFORMATION', 256, 425, 395);
+    context.fillText('SINCE 1940', 256, 469);
+    context.lineWidth = 3.5;
+    for (const direction of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        context.beginPath();
+        context.moveTo(256, 108);
+        context.quadraticCurveTo(256 + direction * (22 + i * 6), 52 + i * 2, 257 + direction * (11 + i * 11), 47 + i * 9);
+        context.stroke();
+      }
+    }
+    const face = new THREE.CanvasTexture(canvas);
+    face.colorSpace = THREE.SRGBColorSpace;
+    face.anisotropy = 4;
+    const shape = new THREE.Shape().moveTo(-1.65, -1.72).lineTo(1.65, -1.72).lineTo(1.65, 0.92)
+      .quadraticCurveTo(1.12, 1.73, 0, 1.73).quadraticCurveTo(-1.12, 1.73, -1.65, 0.92).closePath();
+    const panel = new THREE.ShapeGeometry(shape, 32);
+    const vertices = panel.getAttribute('position');
+    const uv = panel.getAttribute('uv');
+    for (let i = 0; i < vertices.count; i++) uv.setXY(i, vertices.getX(i) / 3.30 + 0.5, (vertices.getY(i) + 1.72) / 3.45);
+    return { face, panel };
+  }, []);
+  useEffect(() => () => {
+    face?.dispose();
+    panel?.dispose();
+  }, [face, panel]);
+  if (!face || !panel) return null;
+  return <group name="vegas-roadside-chapel-sign" position={[12.2, 4.58, -19.95]} rotation-y={-0.17}>
+    <mesh geometry={panel}>
+      <meshStandardMaterial map={face} side={THREE.DoubleSide} roughness={0.84} />
+    </mesh>
+    <mesh geometry={panel} position-z={-0.105}>
+      <meshStandardMaterial color="#777381" side={THREE.DoubleSide} roughness={0.92} />
+    </mesh>
+    {[-1, 1].map(side => <mesh key={side} position={[side * 0.88, -3.13, -0.10]}>
+      <boxGeometry args={[0.14, 2.82, 0.20]} />
+      <meshStandardMaterial color="#7d7d80" roughness={0.91} />
+    </mesh>)}
+  </group>;
+}
+
 function chapelOrBarn(builder: Builder, variant: string, barn: boolean) {
-  const vegas = variant === 'us_vegas';
+  if (variant === 'us_vegas') {
+    vegasChapel(builder);
+    return;
+  }
   const napa = variant === 'us_napa';
   const finish: Finish = {
     wall: tint(napa ? '#855a47' : barn ? '#a35141' : '#e8dfcc', builder.palette.primary, 0.17),
     trim: '#d4cbbb', roof: tint(napa ? '#79594b' : barn ? '#595854' : '#61687a', builder.palette.shadow, 0.18),
-    frame: barn ? '#e0ceb1' : '#5c4d47', window: vegas ? '#ffdcbc' : '#627679', lit: vegas,
+    frame: barn ? '#e0ceb1' : '#5c4d47', window: '#627679',
   };
   const x = barn ? -11.78 : 0;
   const z = barn ? -23.73 : -23.83;
@@ -952,8 +1455,8 @@ function skyline(builder: Builder, variant: string) {
   for (let i = 0; i < towers; i++) {
     const front = i < 15;
     const x = (i % 15 - 7) * (front ? 7.84 : 8.32) + builder.pick() * 3.9;
-    const z = -(front ? 42 : 61) - builder.pick() * 12.0;
-    const isIcon = i === 8 || (i === 4 && singapore);
+    const z = -(front ? 42 : 61) - builder.pick() * 12.0 - (singapore ? 35 : 0);
+    const isIcon = i === 8;
     const h = isIcon ? 34.9 + builder.pick() * 8.2 : (front ? 7.5 : 12.0) + builder.pick() * (front ? 15.5 : 13.0);
     const w = (isIcon ? 5.3 : 4.22) + builder.pick() * 1.83;
     const d = w * (0.75 + builder.pick() * 0.45);
@@ -985,19 +1488,6 @@ function skyline(builder: Builder, variant: string) {
       }
     }
   }
-  if (singapore) for (const [i, x] of [-11.7, 3.2, 13.0].entries()) {
-    const add = at(builder, { x, z: -25.8 - i * 1.4 });
-    const y = 8.2 + i * 0.65;
-    const rose = '#954f69';
-    add('tile', 0, y * 0.38, 0, [1.45, y * 0.78, 1.45], '#685456');
-    add('tile', 0, y + 0.18, 0, [7.18, 0.32, 7.18], '#7a5066');
-    for (let j = 0; j < 12; j++) {
-      const a = (j / 12) * 2 * Math.PI;
-      const put = at(builder, { x: x + Math.cos(a) * 2.21, z: -25.8 - i * 1.4 + Math.sin(a) * 2.21, yaw: -a });
-      put('timber', 0, y - 1.02, 0, [0.11, 3.86, 0.12], rose, 0, -0.78);
-      put('light', 1.26, y + 0.37, 0, [0.34, 0.10, 0.10], '#d3a6ce');
-    }
-  }
   if (variant === 'us_vegas') chapelOrBarn(builder, variant, false);
 }
 
@@ -1021,6 +1511,58 @@ const PLASTER = new THREE.MeshStandardMaterial({
   roughness: 0.92, normalMap: detailNormal('micro'), normalScale: new THREE.Vector2(0.17, 0.17),
   emissive: '#f4eadd', emissiveIntensity: 0.035,
 });
+const MASONRY = PLASTER.clone();
+MASONRY.onBeforeCompile = (shader) => {
+  shader.vertexShader = 'varying vec3 vMasonry;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    vec4 surfacePoint = vec4(position, 1.0);
+    #ifdef USE_INSTANCING
+      surfacePoint = instanceMatrix * surfacePoint;
+    #endif
+    vMasonry = (modelMatrix * surfacePoint).xyz;
+  `);
+  shader.fragmentShader = /* glsl */ `
+    varying vec3 vMasonry;
+    float stoneHash(vec3 p) {
+      p = fract(p * 0.1031);
+      p += dot(p, p.yxz + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+    float stoneNoise(vec3 p) {
+      vec3 i = floor(p), f = fract(p);
+      vec3 w = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(stoneHash(i), stoneHash(i + vec3(1,0,0)), w.x),
+        mix(stoneHash(i + vec3(0,1,0)), stoneHash(i + vec3(1,1,0)), w.x), w.y),
+        mix(mix(stoneHash(i + vec3(0,0,1)), stoneHash(i + vec3(1,0,1)), w.x),
+        mix(stoneHash(i + vec3(0,1,1)), stoneHash(i + vec3(1,1,1)), w.x), w.y), w.z);
+    }
+  ` + shader.fragmentShader.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    float damp = smoothstep(0.42, 0.76, stoneNoise(vMasonry * vec3(1.4, 0.52, 1.7)));
+    float grainFade = 1.0 - smoothstep(0.004, 0.034, length(fwidth(vMasonry)));
+    float grain = (stoneNoise(vMasonry * 66.0) - 0.5) * grainFade;
+    float aggregate = stoneNoise(vMasonry * 13.0);
+    diffuseColor.rgb *= 0.82 + aggregate * 0.27 + grain * 0.30 - damp * 0.23;
+  `);
+};
+
+const SHINGLE_ROOF = new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide });
+SHINGLE_ROOF.onBeforeCompile = (shader) => {
+  shader.vertexShader = 'varying vec2 vShingle;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    vShingle = position.xz;
+  `);
+  shader.fragmentShader = 'varying vec2 vShingle;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    #include <color_fragment>
+    vec2 course = vShingle * vec2(42.0, 34.0);
+    float row = floor(course.y);
+    vec2 tile = vec2(course.x + mod(row, 2.0) * 0.5, course.y);
+    float fade = 1.0 - smoothstep(0.12, 1.18, max(fwidth(course.x), fwidth(course.y)));
+    float edge = max(1.0 - smoothstep(0.015, 0.15, fract(tile.y)), 1.0 - smoothstep(0.02, 0.09, fract(tile.x)));
+    float tone = fract(sin(dot(floor(tile), vec2(87.3, 45.7))) * 41547.39) - 0.5;
+    diffuseColor.rgb *= 0.97 + fade * (0.19 * tone - edge * 0.21);
+  `);
+};
 const GLAZE = new THREE.MeshStandardMaterial({ roughness: 0.57, normalMap: detailNormal('micro'), normalScale: new THREE.Vector2(0.21, 0.21) });
 const BASIN = new THREE.CylinderGeometry(0.5, 0.43, 1, 32);
 function ivySpray() {
@@ -1053,13 +1595,32 @@ const IVY = ivySpray();
 const IVY_MATERIAL = new THREE.MeshStandardMaterial({ roughness: 0.88, side: THREE.DoubleSide });
 
 const SURFACES: Record<Geometry, [THREE.BufferGeometry, THREE.Material]> = {
-  block: [BOX, STONE], timber: [BOX, wood('#ffffff', 0.12)], arch: [ARCH, STONE], hip: [HIP, TILE_MATERIAL],
+  block: [BOX, STONE], masonry: [BOX, MASONRY], timber: [BOX, wood('#ffffff', 0.12)], arch: [ARCH, STONE], hip: [HIP, TILE_MATERIAL],
   gable: [GABLE, TILE_MATERIAL], asian: [ASIAN, TILE_MATERIAL], tile: [TILE, TILE_MATERIAL], column: [COLUMN, STONE],
   spire: [SPIRE, TILE_MATERIAL], dome: [DOME, TILE_MATERIAL], glass: [BOX, WINDOW], light: [BOX, LIT_WINDOW],
   cloth: [CURTAIN, CLOTH], sail: [SAIL, PORCELAIN_TILE],
-  plaster: [BOX, PLASTER], plasterArch: [ARCH, PLASTER], glazedDome: [DOME, GLAZE], basin: [BASIN, PLASTER],
+  plaster: [BOX, PLASTER], plasterArch: [ARCH, PLASTER], plasterGable: [GABLE, PLASTER], lancet: [LANCET, PLASTER], lancetGlass: [LANCET, WINDOW],
+  glazedDome: [DOME, GLAZE], basin: [BASIN, PLASTER],
   ivy: [IVY, IVY_MATERIAL],
 };
+
+function PalaceFacadeLights({ budapest }: { budapest: boolean }) {
+  const targets = useMemo(() => [-1, 1].map(side => {
+    const target = new THREE.Object3D();
+    target.position.set(side * (budapest ? 8.2 : 6), 4.5, -24.3);
+    return target;
+  }), [budapest]);
+  return <group name="palace-facade-lights">
+    {targets.map((target, index) => (
+      <group key={index}>
+        <primitive object={target} />
+        <spotLight target={target} position={[target.position.x, 0.75, -18.4]}
+          intensity={budapest ? 345 : 272} color={budapest ? '#ffbc63' : '#ffe5ae'}
+          angle={0.74} penumbra={0.62} distance={27} decay={2} />
+      </group>
+    ))}
+  </group>;
+}
 
 /** Walkable display remains clear inside the hall's 30 m footprint. The surroundings are solid and orbitable. */
 export function PhotoArchitecture({ style, seed, variant, palette }: { style: ArchitectureStyle; seed: number; variant: string; palette: Palette }) {
@@ -1069,6 +1630,8 @@ export function PhotoArchitecture({ style, seed, variant, palette }: { style: Ar
   const woodPhoto = usePhSurface('wood', 3);
 
   const surfaces = useMemo<Record<Geometry, [THREE.BufferGeometry, THREE.Material]>>(() => {
+    const waterfront = variant === 'hr_dubrovnik';
+    const roadside = variant === 'us_vegas';
     const stoneMat = STONE.clone();
     if (stonePhoto) {
       stoneMat.map = stonePhoto.map;
@@ -1076,7 +1639,7 @@ export function PhotoArchitecture({ style, seed, variant, palette }: { style: Ar
       stoneMat.roughnessMap = stonePhoto.roughnessMap;
     }
     const tileMat = TILE_MATERIAL.clone();
-    if (tilePhoto) {
+    if (tilePhoto && !waterfront && !roadside) {
       tileMat.map = tilePhoto.map;
       tileMat.normalMap = tilePhoto.normalMap;
       tileMat.roughnessMap = tilePhoto.roughnessMap;
@@ -1087,20 +1650,24 @@ export function PhotoArchitecture({ style, seed, variant, palette }: { style: Ar
       timberMat.normalMap = woodPhoto.normalMap;
       timberMat.roughnessMap = woodPhoto.roughnessMap;
     }
+    if (waterfront) {
+      timberMat.roughness = 0.96;
+      timberMat.roughnessMap = null;
+    }
     return {
       ...SURFACES,
-      block: [BOX, stoneMat],
+      block: [BOX, waterfront ? MASONRY : stoneMat],
       timber: [BOX, timberMat],
       arch: [ARCH, stoneMat],
-      hip: [HIP, tileMat],
-      gable: [GABLE, tileMat],
+      hip: [HIP, waterfront ? SHINGLE_ROOF : tileMat],
+      gable: [GABLE, waterfront || roadside ? SHINGLE_ROOF : tileMat],
       asian: [ASIAN, tileMat],
       tile: [TILE, tileMat],
       column: [COLUMN, stoneMat],
       spire: [SPIRE, tileMat],
       dome: [DOME, tileMat],
     };
-  }, [stonePhoto, tilePhoto, woodPhoto]);
+  }, [stonePhoto, tilePhoto, woodPhoto, variant]);
 
   const parts = useMemo(() => {
     const builder: Builder = { parts: {}, pick: seeded(seed), palette: { primary, secondary, accent, shadow } };
@@ -1130,6 +1697,7 @@ export function PhotoArchitecture({ style, seed, variant, palette }: { style: Ar
   // Photo-scanned Poly Haven 3D props tailored to every single one of the 12 architecture styles
   const scannedSets = useMemo(() => {
     const out: Array<{ id: string; items: ScatterItem[]; height: number; handheld?: boolean }> = [];
+    if (variant === 'hr_dubrovnik' || variant === 'us_vegas') return out;
     const perimeterSpots: ScatterItem[] = [
       { position: [-15.6, 0, -12], rotationY: 0.4, scale: 1 },
       { position: [15.6, 0, -12], rotationY: -0.4, scale: 1 },
@@ -1215,12 +1783,22 @@ export function PhotoArchitecture({ style, seed, variant, palette }: { style: Ar
   return (
     <group name={`photo-architecture-${style}`} dispose={null}>
       {variant === 'es_andalusia' && <AndalusiaFountain />}
+      {variant === 'us_vegas' && <VegasChapelSign />}
+      {(variant === 'cz_prague' || variant === 'hu_budapest') && <PalaceFacadeLights budapest={variant === 'hu_budapest'} />}
       {Object.entries(parts).map(([kind, pieces]) => {
         const [geometry, material] = surfaces[kind as Geometry];
         return <InstancedSet key={kind} geometry={geometry} material={material} items={pieces} castShadow={false} />;
       })}
       {scannedSets.map((s) => (
-        <PhScatter key={s.id} id={s.id} items={s.items} height={s.height} handheld={s.handheld} castShadow={!IS_HANDHELD} />
+        <PhScatter
+          key={s.id}
+          id={s.id}
+          items={s.items}
+          height={s.height}
+          handheld={s.handheld}
+          castShadow={!IS_HANDHELD}
+          simpleGlass={IS_HANDHELD && variant === 'id_java' && s.id === 'Lantern_01'}
+        />
       ))}
     </group>
   );

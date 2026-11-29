@@ -7,8 +7,10 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { buildBreadcrumbJsonLd, canonicalUrl } from '@/lib/seo';
 
 const TITLE = 'Bảng Giá Thiệp Cưới 2D, Thiệp 3D & Sảnh Cưới 3D — DamCuoiOnline.vn';
+const DAY_HALL_PLAN = TIER_CATALOG.TRIAL_24H;
+const DAY_HALL_PRICE = `${DAY_HALL_PLAN.priceVnd.toLocaleString('vi-VN')}đ`;
 const DESC =
-  'Bảng giá minh bạch 2026: Thiệp cưới 2D 99k/tháng – 599k trọn đời, Thiệp cưới 3D tương tác 199k/tháng – 799k trọn đời, Sảnh cưới 3D Dùng Thử 24h miễn phí, Hạnh Phúc 399k, VIP 1.199k.';
+  `Bảng giá thiệp cưới 2D từ 99.000đ/tháng, thiệp 3D từ 199.000đ/tháng và sảnh cưới 3D từ gói ${DAY_HALL_PLAN.nameVi} giá ${DAY_HALL_PRICE}.`;
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -100,8 +102,7 @@ export default function PricingPage() {
           Bảng Giá Thiệp Cưới Online &amp; Sảnh Cưới 3D Minh Bạch
         </h1>
         <p className="mt-3 max-w-2xl text-base leading-relaxed text-slate-600">
-          Không phí ẩn, không thu hoa hồng tiền mừng cưới. Thiết kế bản nháp thiệp cưới và dùng thử sảnh cưới 3D hoàn
-          toàn miễn phí trước khi quyết định phát hành.
+          Không phí ẩn, không thu hoa hồng tiền mừng cưới. Bạn có thể xem trước bản nháp thiệp cưới. Gói {DAY_HALL_PLAN.nameVi} có giá {DAY_HALL_PRICE}.
         </p>
 
         {/* Section 1: Online Wedding Invitations 2D */}
@@ -173,7 +174,7 @@ export default function PricingPage() {
               href="/thiep-cuoi-3d/tao"
               className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-5 py-2.5 text-xs font-black text-slate-950 shadow hover:bg-amber-300"
             >
-              <Sparkles className="h-3.5 w-3.5" /> Tạo thiệp 3D miễn phí
+              <Sparkles className="h-3.5 w-3.5" /> Tạo bản nháp thiệp 3D
             </Link>
           </div>
 
@@ -205,7 +206,7 @@ export default function PricingPage() {
                   href="/thiep-cuoi-3d/tao"
                   className="mt-4 inline-block text-xs font-bold text-rose-700 hover:underline"
                 >
-                  Chọn bộ 3D &amp; thử miễn phí →
+                  Chọn mẫu thiệp 3D →
                 </Link>
               </li>
             ))}
@@ -227,7 +228,7 @@ export default function PricingPage() {
               href="/create"
               className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-5 py-2.5 text-xs font-bold text-rose-800 hover:bg-rose-50"
             >
-              <Sparkles className="h-3.5 w-3.5" /> Mở phòng dùng thử 24h
+              <Sparkles className="h-3.5 w-3.5" /> Tạo {DAY_HALL_PLAN.nameVi}
             </Link>
           </div>
 

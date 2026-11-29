@@ -538,3 +538,312 @@ export function EditorialStoryChapters({
     </div>
   );
 }
+
+/* ───────────────────────── 5. ZenLove Opening Rituals: Curtain · Scratch · Doors ───────────────────────── */
+
+export type OpeningRitualId = 'envelope' | 'cupid' | 'lanterns' | 'curtain' | 'scratch' | 'doors';
+
+interface RitualOpenerProps {
+  theme: InviteTheme;
+  couple: string;
+  guestName: string | null;
+  date: string;
+  onOpen: () => void;
+}
+
+/** Pleated theatrical velvet curtains parted by tapping or swiping horizontally */
+export function VelvetCurtainOpener({ theme, couple, guestName, date, onOpen }: RitualOpenerProps) {
+  const [parted, setParted] = useState(false);
+  const dragStart = useRef<number | null>(null);
+  const headInk = isDark(theme.ground) ? '#fff6ea' : theme.ink;
+  const curtainColor = isDark(theme.paper) ? theme.panel : theme.accent;
+  const stripeBg = `repeating-linear-gradient(90deg, color-mix(in srgb, ${curtainColor} 84%, #000) 0px, ${curtainColor} 14px, color-mix(in srgb, ${curtainColor} 78%, #fff) 22px, color-mix(in srgb, ${curtainColor} 68%, #000) 32px)`;
+
+  const triggerPart = () => {
+    if (parted) return;
+    setParted(true);
+    window.setTimeout(onOpen, 880);
+  };
+
+  return (
+    <div data-ritual="curtain" className="relative flex w-full max-w-[440px] flex-col items-center text-center select-none">
+      <div className="mb-4" style={{ color: headInk }}>
+        <p className="text-[11.5px] uppercase tracking-[0.4em] opacity-85">Kính mời · {guestName || 'Quý khách'}</p>
+        <p className="mt-1 text-[clamp(2rem,9vw,2.8rem)] leading-tight" style={{ fontFamily: theme.script }}>
+          {couple}
+        </p>
+        <p className="mt-0.5 text-[13px] tabular-nums tracking-[0.3em] opacity-85">{date}</p>
+      </div>
+
+      <button
+        type="button"
+        onClick={triggerPart}
+        onPointerDown={(e) => {
+          dragStart.current = e.clientX;
+        }}
+        onPointerUp={(e) => {
+          if (dragStart.current !== null && Math.abs(e.clientX - dragStart.current) > 20) triggerPart();
+          dragStart.current = null;
+        }}
+        aria-label="Kéo rèm nhung mở thiệp cưới"
+        className="group relative h-[min(48vh,380px)] w-[min(86vw,380px)] overflow-hidden rounded-[14px] shadow-[0_32px_64px_-22px_rgba(0,0,0,0.65)] outline-none focus-visible:ring-4 focus-visible:ring-white/70"
+        style={{ background: theme.paper, border: `2px solid ${theme.line}` }}
+      >
+        {/* Warm glow center revealed as curtains part */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-6" style={{ color: theme.ink }}>
+          <span className="text-[11px] uppercase tracking-[0.36em]" style={{ color: theme.inkSoft }}>
+            Trân trọng kính mời
+          </span>
+          <p className="mt-2 text-[clamp(1.9rem,8vw,2.5rem)] leading-tight" style={{ fontFamily: theme.script, color: theme.accentText ?? theme.accent }}>
+            {couple}
+          </p>
+          <span className="mt-3 rounded-full px-4 py-1 text-xs font-semibold tabular-nums tracking-[0.22em]" style={{ border: `1px solid ${theme.line}`, color: theme.ink }}>
+            {date}
+          </span>
+        </div>
+
+        {/* Left & Right Velvet Curtains */}
+        <div
+          className="absolute inset-y-0 left-0 z-[2] w-1/2 transition-transform duration-[850ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            background: stripeBg,
+            borderRight: `2px solid ${theme.line}99`,
+            transform: parted ? 'translateX(-104%)' : 'translateX(0)',
+          }}
+        />
+        <div
+          className="absolute inset-y-0 right-0 z-[2] w-1/2 transition-transform duration-[850ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            background: stripeBg,
+            borderLeft: `2px solid ${theme.line}99`,
+            transform: parted ? 'translateX(104%)' : 'translateX(0)',
+          }}
+        />
+
+        {/* Gold cornice rail & center tassel seal */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[3] h-3.5" style={{ background: `linear-gradient(180deg, ${theme.line}, color-mix(in srgb, ${theme.line} 60%, #000))` }} />
+        <div
+          className={`pointer-events-none absolute left-1/2 top-1/2 z-[4] flex h-24 w-24 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full shadow-xl transition-all duration-300 ${
+            parted ? 'scale-75 opacity-0' : 'group-hover:scale-105'
+          }`}
+          style={{ background: theme.line, color: isDark(theme.ground) ? '#261409' : '#3a1a0c', border: `2px solid ${theme.paper}` }}
+        >
+          <span className="text-[1.45rem] font-bold leading-none">囍</span>
+          <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em]">Kéo rèm</span>
+        </div>
+      </button>
+      <p className="mt-4 text-[13.5px] font-medium motion-safe:animate-pulse" style={{ color: headInk }}>
+        Chạm hoặc vuốt ngang để kéo rèm mở thiệp
+      </p>
+    </div>
+  );
+}
+
+/** Metallic gold foil scratch card revealing the wedding date before entering */
+export function ScratchCardOpener({ theme, couple, guestName, date, onOpen }: RitualOpenerProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const scratching = useRef(false);
+  const strokeCount = useRef(0);
+  const [revealed, setRevealed] = useState(false);
+  const headInk = isDark(theme.ground) ? '#fff6ea' : theme.ink;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    grad.addColorStop(0, '#f3d991');
+    grad.addColorStop(0.5, theme.line);
+    grad.addColorStop(1, '#c89b44');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    for (let i = 0; i < 42; i++) {
+      ctx.fillRect((i * 53) % canvas.width, (i * 31) % canvas.height, 4, 4);
+    }
+    ctx.fillStyle = '#3b240b';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('CÀO NHẸ LỚP NHŨ ĐỂ XEM NGÀY CƯỚI ✨', canvas.width / 2, canvas.height / 2 + 5);
+  }, [theme.line]);
+
+  const finishReveal = () => {
+    if (revealed) return;
+    setRevealed(true);
+    window.setTimeout(onOpen, 850);
+  };
+
+  const scratchAt = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas || revealed) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((clientX - rect.left) / Math.max(1, rect.width)) * canvas.width;
+    const y = ((clientY - rect.top) / Math.max(1, rect.height)) * canvas.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.arc(x, y, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    strokeCount.current += 1;
+    if (strokeCount.current % 4 === 0) {
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let cleared = 0;
+      const step = 16;
+      for (let i = 3; i < data.length; i += 4 * step) {
+        if (data[i] < 40) cleared++;
+      }
+      if (cleared / (data.length / (4 * step)) >= 0.28) finishReveal();
+    }
+  };
+
+  return (
+    <div data-ritual="scratch" className="relative flex w-full max-w-[420px] flex-col items-center text-center select-none">
+      <div className="mb-4" style={{ color: headInk }}>
+        <p className="text-[11.5px] uppercase tracking-[0.4em] opacity-85">Kính mời · {guestName || 'Quý khách'}</p>
+        <p className="mt-1 text-[clamp(2rem,9vw,2.8rem)] leading-tight" style={{ fontFamily: theme.script }}>
+          {couple}
+        </p>
+      </div>
+
+      <div
+        className="w-[min(86vw,360px)] rounded-2xl p-6 shadow-[0_28px_56px_-18px_rgba(0,0,0,0.55)]"
+        style={{ background: theme.paper, border: `1.5px solid ${theme.line}`, color: theme.ink }}
+      >
+        <p className="text-[11px] uppercase tracking-[0.34em]" style={{ color: theme.inkSoft }}>
+          Save Our Date
+        </p>
+        <div className="relative mx-auto mt-4 h-[132px] w-full overflow-hidden rounded-xl" style={{ border: `1px dashed ${theme.line}` }}>
+          <div className="flex h-full flex-col items-center justify-center bg-gradient-to-br from-amber-50/40 to-transparent px-3">
+            <span className="text-2xl leading-none" style={{ color: theme.accentText ?? theme.accent }}>
+              囍
+            </span>
+            <p className="mt-1.5 text-lg font-bold tabular-nums tracking-[0.22em]" style={{ fontFamily: theme.display }}>
+              {date}
+            </p>
+            <p className="mt-1 text-xs" style={{ color: theme.inkSoft }}>
+              Trăm năm hạnh phúc
+            </p>
+          </div>
+          <canvas
+            ref={canvasRef}
+            width={300}
+            height={132}
+            style={{ touchAction: 'none' }}
+            className={`absolute inset-0 h-full w-full cursor-crosshair transition-opacity duration-500 ${revealed ? 'pointer-events-none opacity-0' : ''}`}
+            onPointerDown={(e) => {
+              scratching.current = true;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+              scratchAt(e.clientX, e.clientY);
+            }}
+            onPointerMove={(e) => {
+              if (scratching.current) scratchAt(e.clientX, e.clientY);
+            }}
+            onPointerUp={() => {
+              scratching.current = false;
+            }}
+            onPointerCancel={() => {
+              scratching.current = false;
+            }}
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={finishReveal}
+          className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-full px-6 text-xs font-bold uppercase tracking-[0.22em] transition hover:opacity-90"
+          style={{ background: theme.accent, color: theme.onAccent }}
+        >
+          {revealed ? 'Đang mở thiệp…' : 'Mở thiệp ngay →'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Ceremonial lacquer & gold Song Hỷ double doors swinging outward */
+export function PalaceDoorsOpener({ theme, couple, guestName, date, onOpen }: RitualOpenerProps) {
+  const [openedDoors, setOpenedDoors] = useState(false);
+  const headInk = isDark(theme.ground) ? '#fff6ea' : theme.ink;
+  const doorTone = isDark(theme.paper) ? theme.panel : theme.accent;
+
+  const swingOpen = () => {
+    if (openedDoors) return;
+    setOpenedDoors(true);
+    window.setTimeout(onOpen, 920);
+  };
+
+  return (
+    <div data-ritual="doors" className="relative flex w-full max-w-[440px] flex-col items-center text-center select-none">
+      <div className="mb-4" style={{ color: headInk }}>
+        <p className="text-[11.5px] uppercase tracking-[0.4em] opacity-85">Kính mời · {guestName || 'Quý khách'}</p>
+        <p className="mt-1 text-[clamp(2rem,9vw,2.8rem)] leading-tight" style={{ fontFamily: theme.script }}>
+          {couple}
+        </p>
+        <p className="mt-0.5 text-[13px] tabular-nums tracking-[0.3em] opacity-85">{date}</p>
+      </div>
+
+      <button
+        type="button"
+        onClick={swingOpen}
+        aria-label="Mở cổng Song Hỷ vào xem thiệp cưới"
+        className="group relative h-[min(48vh,380px)] w-[min(86vw,380px)] overflow-hidden rounded-t-[160px] rounded-b-[10px] shadow-[0_32px_64px_-22px_rgba(0,0,0,0.65)] outline-none [perspective:1200px] focus-visible:ring-4 focus-visible:ring-white/70"
+        style={{ background: theme.paper, border: `3px solid ${theme.line}` }}
+      >
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-6" style={{ color: theme.ink }}>
+          <p className="text-[11px] uppercase tracking-[0.35em]" style={{ color: theme.inkSoft }}>
+            Hỷ Sự Thành Đôi
+          </p>
+          <p className="mt-2 text-[clamp(1.9rem,8vw,2.5rem)] leading-tight" style={{ fontFamily: theme.script, color: theme.accentText ?? theme.accent }}>
+            {couple}
+          </p>
+        </div>
+
+        {/* Left Leaf */}
+        <div
+          className="absolute inset-y-0 left-0 z-[2] w-1/2 origin-left transition-transform duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            background: `linear-gradient(135deg, ${doorTone}, color-mix(in srgb, ${doorTone} 75%, #000))`,
+            borderRight: `1px solid ${theme.line}`,
+            transform: openedDoors ? 'rotateY(-108deg)' : 'rotateY(0deg)',
+          }}
+        >
+          <div className="m-3 h-[calc(100%-1.5rem)] rounded-tl-[135px] border" style={{ borderColor: `${theme.line}88` }} />
+        </div>
+
+        {/* Right Leaf */}
+        <div
+          className="absolute inset-y-0 right-0 z-[2] w-1/2 origin-right transition-transform duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            background: `linear-gradient(225deg, ${doorTone}, color-mix(in srgb, ${doorTone} 75%, #000))`,
+            borderLeft: `1px solid ${theme.line}`,
+            transform: openedDoors ? 'rotateY(108deg)' : 'rotateY(0deg)',
+          }}
+        >
+          <div className="m-3 h-[calc(100%-1.5rem)] rounded-tr-[135px] border" style={{ borderColor: `${theme.line}88` }} />
+        </div>
+
+        {/* Center Song Hy Brass Seal Latch */}
+        <div
+          className={`pointer-events-none absolute left-1/2 top-1/2 z-[4] flex h-24 w-24 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full shadow-xl transition-all duration-300 ${
+            openedDoors ? 'scale-125 opacity-0' : 'group-hover:scale-105'
+          }`}
+          style={{ background: theme.line, color: doorTone, border: `2px solid ${theme.paper}` }}
+        >
+          <span className="text-[1.75rem] font-bold leading-none">囍</span>
+          <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em]">Mở cổng</span>
+        </div>
+      </button>
+      <p className="mt-4 text-[13.5px] font-medium motion-safe:animate-pulse" style={{ color: headInk }}>
+        Chạm vào chữ Hỷ để mở cánh cổng hạnh phúc
+      </p>
+    </div>
+  );
+}

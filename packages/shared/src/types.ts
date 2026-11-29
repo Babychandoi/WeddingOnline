@@ -18,6 +18,17 @@ export type WeddingStatus =
   | 'GRACE_PERIOD_7D'
   | 'ARCHIVED_2D_FOREVER';
 
+export function isHallAwaitingActivation(wedding: {
+  tier: WeddingTier;
+  status: WeddingStatus;
+  invitationOnly?: boolean;
+}): boolean {
+  if (wedding.invitationOnly || wedding.tier === 'PUBLIC_PLAZA') return false;
+  // Both legacy trial statuses predate paid activation. Paid halls are published separately.
+  return wedding.status === 'DRAFT' || (wedding.tier === 'TRIAL_24H' &&
+    (wedding.status === 'TRIAL_ACTIVE' || wedding.status === 'EXPIRED_TRIAL'));
+}
+
 export type MemberRole = 'OWNER' | 'BRIDE' | 'GROOM' | 'MC' | 'GUEST';
 
 export type ModerationStatus = 'ACTIVE' | 'MUTED' | 'BANNED';
@@ -81,6 +92,9 @@ export interface CeremonyConfig {
   bridePersonId?: string;
   /** Real person the groom appears as (GROOM_PEOPLE id); '' = drawn figure; absent = default */
   groomPersonId?: string;
+  /** Pre-aligned 512x512 WebP portrait uploaded by couple for 3D face replacement */
+  brideFaceUrl?: string | null;
+  groomFaceUrl?: string | null;
 }
 
 export interface JoinTokenPayload {

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { dbRepo } from '@dco/database';
 import Link from 'next/link';
-import { invitationAccess, isVenueId, resolveInvitationConfig } from '@dco/shared';
+import { invitationAccess, isHallAwaitingActivation, isVenueId, resolveInvitationConfig } from '@dco/shared';
 import { getSessionFromRequest } from '@/lib/session';
 import { InvitationView } from '@/components/invitation/InvitationView';
 import { OwnerEditBar } from '@/components/invitation/OwnerEditBar';
@@ -112,7 +112,7 @@ export default async function InvitationPage({ params, searchParams }: { params:
         enabled: Boolean(wedding.bankBin && wedding.bankAccountNo),
         bankName: wedding.bankBin ? BANK_NAMES[wedding.bankBin] ?? null : null,
       }}
-      hallUrl={wedding.status === 'EXPIRED_TRIAL' || wedding.invitationOnly ? null : `/w/${wedding.slug}`}
+      hallUrl={wedding.invitationOnly || isHallAwaitingActivation(wedding) || wedding.status === 'EXPIRED_TRIAL' ? null : `/w/${wedding.slug}`}
       venueThumb={venueId && isVenueId(venueId) ? venueThumbnail(venueId) : null}
       initialWishes={wishes}
       demo={!access.published}

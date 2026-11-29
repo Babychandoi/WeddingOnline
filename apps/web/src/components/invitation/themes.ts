@@ -41,7 +41,11 @@ export type CoverKind =
   | 'boarding' // boarding pass
   | 'calendar' // photo above a month page with the day marked
   | 'red-poster' // red poster, gold type, a 囍 seal on the photo
-  | 'botanical'; // framed portrait with greenery across three corners
+  | 'botanical' // framed portrait with greenery across three corners
+  | 'chibi' // illustrated chibi bride & groom cover (works cleanly without studio photos)
+  | 'shadow-hy' // Korean oat-cream cover with soft sunlight shadow + tilted 囍 chop
+  | 'ribbon-arch' // coquette double-arch portrait crowned with a satin bow
+  | 'passport'; // gold-crested wedding passport booklet cover with visa stamp
 
 export type HeadingKind = 'ornament' | 'band' | 'caps' | 'script' | 'numbered';
 export type EventsKind = 'columns' | 'panel' | 'ticket' | 'editorial';
@@ -109,6 +113,8 @@ export interface InviteTheme {
   accentText?: string;
   /** Form fields: underlined (editorial), soft white pillows, or quiet boxes. Defaults from shape. */
   skin?: 'line' | 'soft' | 'box';
+  /** Preferred opening ritual overlay when the invitation opens */
+  defaultRitual?: 'envelope' | 'cupid' | 'lanterns' | 'curtain' | 'scratch' | 'doors';
   layout: InviteLayout;
 }
 
@@ -464,6 +470,12 @@ const PALETTES = {
   blush: { ground: '#f3e4e1', paper: '#fffdfb', ink: '#4f3237', inkSoft: '#8a6468', accent: '#a8505d', onAccent: '#fffdfb', line: '#e8c2c6', panel: '#fcf1ef', accentText: '#9e4855', petals: ['#f4b6c0', '#fbd3cf', '#f9c4a8'], grain: 0.25 },
   'lace-rose': { ground: '#d9c3bb', paper: '#faf4ef', ink: '#4a3436', inkSoft: '#80625f', accent: '#8a5257', onAccent: '#faf4ef', line: '#c9a3a2', panel: '#f3e7e1', accentText: '#80484d', petals: ['#e8c3c0'], grain: 0.35 },
   candy: { ground: '#ffd6e0', paper: '#fff7f9', ink: '#5c2436', inkSoft: '#9a5a6c', accent: '#c2416b', onAccent: '#ffffff', line: '#f4b3c6', panel: '#ffeaf0', accentText: '#b8365f', petals: ['#ff9fb8', '#ffd0dc', '#ffffff'], grain: 0.12 },
+  'moss-green': { ground: '#15241b', paper: '#f7f4ec', ink: '#1e3528', inkSoft: '#536b5c', accent: '#284a37', onAccent: '#f8f2df', line: '#c7a45b', panel: '#234230', panelInk: '#f8f2df', field: '#fcfaf3', accentText: '#234432', petals: ['#c7a45b', '#9ab8a4'], grain: 0.3 },
+  'mint-whisper': { ground: '#dceae2', paper: '#fafdf9', ink: '#263a31', inkSoft: '#5f776c', accent: '#4d7c67', onAccent: '#ffffff', line: '#bdd6c9', panel: '#edf6f0', accentText: '#3d6955', petals: ['#b8dac8', '#ffffff'], grain: 0.16 },
+  'warm-oat': { ground: '#e7ddd0', paper: '#fbf8f2', ink: '#3e2d24', inkSoft: '#7b6659', accent: '#a8282b', onAccent: '#fff9f2', line: '#d8c5b2', panel: '#f4ece1', accentText: '#962225', petals: ['#e8c9b8', '#d94848'], grain: 0.25 },
+  'burgundy-velvet': { ground: '#23050c', paper: '#faf3ed', ink: '#460d1b', inkSoft: '#7b4b53', accent: '#6b1227', onAccent: '#fdf1ea', line: '#cfab72', panel: '#560d1e', panelInk: '#fdf1ea', field: '#fdf8f3', accentText: '#621023', petals: ['#e8b6b0', '#cfab72'], grain: 0.32 },
+  'orchid-cream': { ground: '#e7e2d5', paper: '#fcfaf4', ink: '#2c3529', inkSoft: '#636c5d', accent: '#566b4c', onAccent: '#fcfaf4', line: '#d2c9b4', panel: '#f2efe6', accentText: '#47593e', petals: ['#e5e2d5', '#c5d1bc'], grain: 0.24 },
+  'chibi-pop': { ground: '#ffe2e8', paper: '#fff9f7', ink: '#572231', inkSoft: '#965e6b', accent: '#d64566', onAccent: '#ffffff', line: '#f5b8c8', panel: '#ffedf1', accentText: '#be3455', petals: ['#ffa8bd', '#ffd787', '#ffffff'], grain: 0.1 },
 } satisfies Record<string, Palette>;
 
 type FontSet = Pick<InviteTheme, 'display' | 'script' | 'body' | 'namesIn' | 'namesUpper' | 'namesWeight'>;
@@ -496,6 +508,7 @@ interface Spec {
   fonts: keyof typeof FONT_SETS;
   ornament: OrnamentKind;
   style: Style;
+  defaultRitual?: InviteTheme['defaultRitual'];
   layout: InviteLayout;
 }
 
@@ -510,17 +523,18 @@ function shade(hex: string, amt: number): string {
 }
 
 const DARK = new Set<keyof typeof PALETTES>(['midnight', 'emerald-night', 'cinema', 'plum', 'noir-gold']);
-const SOFT = new Set<keyof typeof PALETTES>(['candy', 'peach', 'lavender', 'blush', 'rose-gold', 'lotus']);
+const SOFT = new Set<keyof typeof PALETTES>(['candy', 'peach', 'lavender', 'blush', 'rose-gold', 'lotus', 'mint-whisper', 'chibi-pop']);
 const SQUARE = new Set<keyof typeof PALETTES>(['mono', 'ivory', 'newsprint', 'cinema', 'noir-gold', 'midnight', 'emerald-night', 'plum']);
 
 function build(spec: Spec): InviteTheme {
   const p: Palette = PALETTES[spec.palette];
   const shape: InviteTheme['shape'] = SQUARE.has(spec.palette) || spec.layout.heading === 'caps' || spec.layout.heading === 'numbered' ? 'square' : SOFT.has(spec.palette) || spec.style === 'de-thuong' ? 'soft' : 'gentle';
-  const fullBleed = ['noir', 'cinema', 'magazine', 'poster', 'poster-script', 'stamp', 'boarding'].includes(spec.layout.cover);
+  const fullBleed = ['noir', 'cinema', 'magazine', 'poster', 'poster-script', 'stamp', 'boarding', 'passport'].includes(spec.layout.cover);
   return {
     ...p,
     ...FONT_SETS[spec.fonts],
     ornament: spec.ornament,
+    defaultRitual: spec.defaultRitual,
     envelope: { body: p.accent, flap: shade(p.accent, -0.14), liner: p.line, seal: DARK.has(spec.palette) ? p.accent : p.line, sealInk: DARK.has(spec.palette) ? p.paper : p.accent, text: p.onAccent },
     frame: 'arch',
     shape,
@@ -619,6 +633,39 @@ const CATALOGUE: Record<Exclude<InvitationTemplateId, LegacyId>, Spec> = {
   'lich-cuoi': { palette: 'ivory', fonts: 'prata-josefin', ornament: 'hairline', style: 'toi-gian', layout: { cover: 'calendar', heading: 'caps', events: 'editorial', album: 'grid2', interlude: 'full', closing: 'plain', kicker: "Save the date" } },
   'i-love-you': { palette: 'wine', fonts: 'viaoda-alex', ornament: 'rose-line', style: 'lang-man', layout: { cover: 'vertical', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'rounded', closing: 'photo', kicker: "Save the date" } },
   'cam-dat': { palette: 'terracotta', fonts: 'yeseva-alex', ornament: 'rose-line', style: 'hien-dai', layout: { cover: 'vertical', heading: 'ornament', events: 'columns', album: 'masonry', interlude: 'rounded', closing: 'photo', kicker: "Save the date" } },
+  // Bộ sưu tập mở rộng cảm hứng ZenLove (+32)
+  'tho-tinh': { palette: 'warm-oat', fonts: 'viaoda-imperial', ornament: 'song-hy', style: 'lang-man', defaultRitual: 'envelope', layout: { cover: 'shadow-hy', heading: 'script', events: 'columns', album: 'mosaic', interlude: 'rounded', closing: 'photo', kicker: 'Thơ Tình · Save the Date' } },
+  'mint-whisper': { palette: 'mint-whisper', fonts: 'cormorant-moon', ornament: 'eucalyptus', style: 'toi-gian', defaultRitual: 'envelope', layout: { cover: 'ribbon-arch', heading: 'caps', events: 'editorial', album: 'grid2', interlude: 'framed', closing: 'photo', kicker: 'Mint Whisper · Together', floral: `${S}/floral-eucalyptus-sprig.webp` } },
+  'burgundy-elegance': { palette: 'burgundy-velvet', fonts: 'cormorant-pinyon', ornament: 'rose-line', style: 'sang-trong', defaultRitual: 'curtain', layout: { cover: 'frame-inset', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'rounded', closing: 'photo', kicker: 'Burgundy Elegance' } },
+  'orchid-keepsake': { palette: 'orchid-cream', fonts: 'prata-ephesis', ornament: 'eucalyptus', style: 'sang-trong', defaultRitual: 'envelope', layout: { cover: 'ribbon-arch', heading: 'ornament', events: 'columns', album: 'polaroid', interlude: 'framed', closing: 'photo', kicker: 'Orchid Keepsake', floral: `${S}/floral-eucalyptus-leaves.webp` } },
+  'sage-garden': { palette: 'sage', fonts: 'cormorant-vibes', ornament: 'eucalyptus', style: 'thien-nhien', defaultRitual: 'curtain', layout: { cover: 'arch-floral', heading: 'script', events: 'columns', album: 'masonry', interlude: 'rounded', closing: 'photo', kicker: 'Sage Garden · Save the Date', floral: `${S}/floral-eucalyptus.webp` } },
+  'xanh-reu-thanh-lich': { palette: 'moss-green', fonts: 'viaoda-imperial', ornament: 'song-hy', style: 'truyen-thong', defaultRitual: 'doors', layout: { cover: 'dome', heading: 'band', events: 'panel', album: 'tall3', interlude: 'framed', closing: 'photo', kicker: 'Trăm năm hạnh phúc' } },
+  'thu-tinh-doi-ta': { palette: 'chibi-pop', fonts: 'quicksand-dancing', ornament: 'ribbon', style: 'de-thuong', defaultRitual: 'cupid', layout: { cover: 'chibi', heading: 'script', events: 'ticket', album: 'polaroid', interlude: 'rounded', closing: 'photo', kicker: 'Thư Tình Đôi Ta' } },
+  'ngay-thanh-doi': { palette: 'ivory', fonts: 'prata-josefin', ornament: 'hairline', style: 'toi-gian', defaultRitual: 'scratch', layout: { cover: 'calendar', heading: 'caps', events: 'editorial', album: 'grid2', interlude: 'full', closing: 'plain', kicker: 'Ngày Thành Đôi' } },
+  'ky-niem-am-ap': { palette: 'terracotta', fonts: 'bevn-corinthia', ornament: 'ribbon', style: 'co-dien', defaultRitual: 'envelope', layout: { cover: 'polaroid', heading: 'script', events: 'columns', album: 'polaroid', interlude: 'framed', closing: 'photo', kicker: 'Kỷ Niệm Ấm Áp' } },
+  'vong-lap-lang-man': { palette: 'champagne', fonts: 'oldstd-corinthia', ornament: 'lace', style: 'co-dien', defaultRitual: 'curtain', layout: { cover: 'collage', heading: 'ornament', events: 'columns', album: 'film', interlude: 'framed', closing: 'plain', kicker: 'Vòng Lặp Lãng Mạn', photoFilter: SEPIA } },
+  'da-tiec-hoang-gia': { palette: 'noir-gold', fonts: 'playfair-vibes', ornament: 'baroque', style: 'sang-trong', defaultRitual: 'curtain', layout: { cover: 'noir', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'full', closing: 'photo', kicker: 'Dạ Tiệc Hoàng Gia' } },
+  'phuc-hy-do': { palette: 'hy-red', fonts: 'viaoda-imperial', ornament: 'song-hy', style: 'truyen-thong', defaultRitual: 'doors', layout: { cover: 'medallion', heading: 'band', events: 'panel', album: 'tall3', interlude: 'framed', closing: 'photo', kicker: 'Phúc Hỷ Cát Tường' } },
+  'vui-cuoi': { palette: 'peach', fonts: 'quicksand-dancing', ornament: 'ribbon', style: 'de-thuong', defaultRitual: 'scratch', layout: { cover: 'circle', heading: 'script', events: 'ticket', album: 'polaroid', interlude: 'rounded', closing: 'photo', kicker: 'Vui Cưới Rộn Ràng' } },
+  'thiep-hong-xua': { palette: 'cherry', fonts: 'viaoda-alex', ornament: 'song-hy', style: 'truyen-thong', defaultRitual: 'doors', layout: { cover: 'red-poster', heading: 'band', events: 'panel', album: 'tall3', interlude: 'framed', closing: 'photo', kicker: 'Thiệp Hồng Báo Hỷ' } },
+  'chibi-ao-dai': { palette: 'warm-oat', fonts: 'viaoda-imperial', ornament: 'song-hy', style: 'de-thuong', defaultRitual: 'doors', layout: { cover: 'chibi', heading: 'script', events: 'panel', album: 'polaroid', interlude: 'rounded', closing: 'photo', kicker: 'Chibi Hỷ Sự · Áo Dài' } },
+  'chibi-vui-cuoi': { palette: 'candy', fonts: 'quicksand-dancing', ornament: 'ribbon', style: 'de-thuong', defaultRitual: 'scratch', layout: { cover: 'chibi', heading: 'script', events: 'ticket', album: 'polaroid', interlude: 'rounded', closing: 'photo', kicker: 'We Said Yes!' } },
+  'chibi-xe-hoa': { palette: 'blush', fonts: 'bevn-corinthia', ornament: 'lotus', style: 'de-thuong', defaultRitual: 'curtain', layout: { cover: 'chibi', heading: 'script', events: 'ticket', album: 'polaroid', interlude: 'rounded', closing: 'photo', kicker: 'Đoàn Rước Dâu Hạnh Phúc' } },
+  'the-cao-tinh-yeu': { palette: 'champagne', fonts: 'bevn-nautigal', ornament: 'rose-line', style: 'de-thuong', defaultRitual: 'scratch', layout: { cover: 'calendar', heading: 'script', events: 'ticket', album: 'polaroid', interlude: 'rounded', closing: 'photo', kicker: 'Cào Nhẹ Tin Vui' } },
+  'rem-nhung-do': { palette: 'wine', fonts: 'yeseva-alex', ornament: 'baroque', style: 'sang-trong', defaultRitual: 'curtain', layout: { cover: 'frame-inset', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'full', closing: 'photo', kicker: 'The Wedding Showcase' } },
+  'seoul-noir': { palette: 'mono', fonts: 'playfair-archivo', ornament: 'masthead', style: 'hien-dai', defaultRitual: 'curtain', layout: { cover: 'editorial', heading: 'numbered', events: 'editorial', album: 'film', interlude: 'full', closing: 'plain', kicker: 'Seoul Editorial', photoFilter: GRAY } },
+  'nang-tho-han': { palette: 'blush', fonts: 'cormorant-moon', ornament: 'watercolor', style: 'lang-man', defaultRitual: 'envelope', layout: { cover: 'shadow-hy', heading: 'script', events: 'columns', album: 'mosaic', interlude: 'rounded', closing: 'photo', kicker: 'Mùa Nàng Thơ' } },
+  'khoang-trang': { palette: 'ivory', fonts: 'prata-josefin', ornament: 'hairline', style: 'toi-gian', defaultRitual: 'envelope', layout: { cover: 'frame-inset', heading: 'caps', events: 'editorial', album: 'grid2', interlude: 'full', closing: 'plain', kicker: 'Pure White Gallery' } },
+  'hoa-linh-lan': { palette: 'mint-whisper', fonts: 'garamond-pinyon', ornament: 'eucalyptus', style: 'lang-man', defaultRitual: 'cupid', layout: { cover: 'ribbon-arch', heading: 'script', events: 'columns', album: 'mosaic', interlude: 'rounded', closing: 'photo', kicker: 'Hoa Linh Lan', floral: `${S}/floral-eucalyptus-sprig.webp` } },
+  'vuon-bach-dan': { palette: 'sage', fonts: 'josefin-brush', ornament: 'eucalyptus', style: 'thien-nhien', defaultRitual: 'envelope', layout: { cover: 'oval-wash', heading: 'script', events: 'columns', album: 'masonry', interlude: 'rounded', closing: 'photo', kicker: 'Garden Ceremony', floral: `${S}/floral-eucalyptus.webp` } },
+  'vang-anh-kim': { palette: 'noir-gold', fonts: 'cormorant-pinyon', ornament: 'baroque', style: 'sang-trong', defaultRitual: 'scratch', layout: { cover: 'triple-arch', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'full', closing: 'photo', kicker: 'Golden Gatsby Gala' } },
+  'luu-niem-ngoc-bich': { palette: 'emerald-night', fonts: 'taviraj-ephesis', ornament: 'baroque', style: 'sang-trong', defaultRitual: 'curtain', layout: { cover: 'frame-inset', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'framed', closing: 'photo', kicker: 'Emerald Keepsake' } },
+  'no-lua-ngoc-trai': { palette: 'rose-gold', fonts: 'cormorant-pinyon', ornament: 'ribbon', style: 'sang-trong', defaultRitual: 'cupid', layout: { cover: 'ribbon-arch', heading: 'script', events: 'columns', album: 'mosaic', interlude: 'rounded', closing: 'photo', kicker: 'Pearl Coquette', floral: `${S}/floral-255.webp` } },
+  'song-hy-kem-dao': { palette: 'warm-oat', fonts: 'viaoda-alex', ornament: 'song-hy', style: 'truyen-thong', defaultRitual: 'doors', layout: { cover: 'shadow-hy', heading: 'ornament', events: 'columns', album: 'mosaic', interlude: 'rounded', closing: 'photo', kicker: 'Song Hỷ · Hiện Đại' } },
+  'lien-lua-vang': { palette: 'mustard', fonts: 'viaoda-imperial', ornament: 'clouds', style: 'truyen-thong', defaultRitual: 'doors', layout: { cover: 'vertical', heading: 'band', events: 'panel', album: 'tall3', interlude: 'framed', closing: 'photo', kicker: 'Liễn Lụa Hoàng Kim' } },
+  'tra-sen-gia-tien': { palette: 'moss-green', fonts: 'viaoda-alex', ornament: 'lotus', style: 'truyen-thong', defaultRitual: 'doors', layout: { cover: 'split', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'framed', closing: 'photo', kicker: 'Lễ Gia Tiên Trầm Ấm' } },
+  'ho-chieu-tinh-yeu': { palette: 'royal-blue', fonts: 'playfair-archivo', ornament: 'waves', style: 'hien-dai', defaultRitual: 'scratch', layout: { cover: 'passport', heading: 'numbered', events: 'ticket', album: 'masonry', interlude: 'full', closing: 'photo', kicker: 'Wedding Passport' } },
+  'tap-chi-elle': { palette: 'warm-oat', fonts: 'playfair-archivo', ornament: 'masthead', style: 'hien-dai', defaultRitual: 'curtain', layout: { cover: 'magazine', heading: 'numbered', events: 'editorial', album: 'film', interlude: 'full', closing: 'photo', kicker: 'Special Bridal Issue' } },
   // 100 interactive 3D scroll-walk templates (10 originals + 90 procedural 3D worlds)
   '3d-oai-huong': { palette: 'lavender', fonts: 'cormorant-moon', ornament: 'watercolor', style: 'thiep-3d', layout: { cover: 'oval-wash', heading: 'script', events: 'columns', album: 'polaroid', interlude: 'rounded', closing: 'photo', kicker: "Trân trọng kính mời", floral: `${S}/floral-267.webp` } },
   '3d-mua-dong-tuyet': { palette: 'midnight', fonts: 'cormorant-pinyon', ornament: 'clouds', style: 'thiep-3d', layout: { cover: 'medallion', heading: 'ornament', events: 'panel', album: 'tall3', interlude: 'full', closing: 'photo', kicker: "Trân trọng kính mời" } },

@@ -6,10 +6,12 @@ import * as THREE from 'three';
 import { IS_HANDHELD } from './deviceTier';
 import { JejuCoast } from './JejuCoast';
 import { JejuOffshoreCliffs } from './JejuOffshoreCliffs';
+import { geirangerHeight, nordicWaterDistance, reynisfjaraHeight } from './nordicTerrain';
 import { detailNormal, detailRoughness } from './pbr';
 import { PhScatter, usePhSurface, type PhSurfaceKind, type ScatterItem } from './phAssets';
 import { lavenderRowColor, tulipRowColor } from './photoCropPalette';
-import { hasPhotoRockOutcrops, PhotoRockOutcrops } from './PhotoRockOutcrops';
+import { getPhotoHallLighting } from './photoHallLighting';
+import { hasPhotoRockOutcrops, PhotoRockOutcrops, ReynisdrangarStacks } from './PhotoRockOutcrops';
 import { InstancedSet } from './realProps';
 
 export type TerrainStyle = 'coast' | 'karst' | 'lake' | 'alpine' | 'fjord' | 'volcanic' | 'dune' | 'canyon' | 'terraces' | 'field' | 'meadow' | 'river';
@@ -31,33 +33,35 @@ interface TerrainProps {
 // Coordinates are in metres around the 30 m ceremony floor. Width and depth are half-extents.
 type Relief = [x: number, z: number, width: number, depth: number, height: number];
 const BUILDING_SITES: Record<string, [number, number, number, number]> = {
-  us_vegas: [0, -23.83, 5.6, 5.4],
   us_barn: [-11.78, -23.73, 6.55, 5.85],
   us_napa: [-11.78, -23.73, 6.55, 5.85],
 };
 const REFERENCE_RELIEF: Record<string, Relief[]> = {
   vn_phu_quoc_beach: [[62, -63, 52, 31, 15], [115, -94, 50, 37, 23], [9, -108, 49, 26, 13], [178, -134, 59, 49, 24]],
   vn_da_lat: [[-38, -47, 49, 36, 9], [52, -78, 63, 51, 18], [-79, -116, 72, 54, 19]],
-  vn_mu_cang_chai: [[-31, -61, 46, 40, 21], [31, -56, 34, 36, 18], [76, -106, 57, 48, 35], [-108, -119, 58, 53, 38]],
-  no_fjord: [[-61, -63, 52, 84, 47], [74, -74, 59, 131, 70], [-94, -143, 68, 105, 66], [112, -205, 69, 58, 88], [-36, -222, 68, 46, 51]],
+  vn_mu_cang_chai: [[-31, -35, 37, 34, 10], [31, -45, 43, 40, 14], [-4, -78, 55, 44, 23], [68, -105, 59, 49, 32], [-91, -112, 64, 52, 30]],
   ch_lake: [[-83, -67, 58, 40, 41], [53, -114, 60, 40, 38], [-28, -169, 96, 52, 51]],
   ca_rockies: [[-67, -129, 48, 49, 46], [-37, -151, 36, 48, 68], [-6, -146, 33, 42, 55], [21, -139, 35, 49, 60], [54, -118, 39, 51, 58], [79, -109, 36, 49, 53], [104, -123, 39, 53, 58]],
   ar_patagonia: [[-85, -140, 45, 39, 45], [-39, -157, 22, 39, 88], [-13, -152, 15, 29, 64], [6, -157, 10, 26, 48], [26, -161, 19, 31, 58], [57, -140, 54, 44, 30]],
-  is_black_sand: [[-70, -80, 53, 58, 30], [-99, -106, 64, 62, 34], [-2, -104, 6, 6.9, 12], [8, -110, 4.1, 4.9, 17], [17, -113, 4.6, 5.2, 11]],
+  np_himalaya: [[-111, -126, 69, 51, 64], [-64, -131, 39, 53, 67], [-12, -169, 44, 41, 63], [21, -169, 31, 38, 56], [55, -143, 35, 51, 79], [98, -117, 54, 47, 72]],
   kr_jeju: [], // Offshore cliffs are a separate mesh so the walls don't soften into the ground grid.
   pf_bora_bora: [[-20, -110, 38, 26, 36], [13, -126, 29, 29, 61], [40, -138, 32, 23, 46], [59, -125, 40, 32, 27]],
-  br_rio: [[-102, -107, 70, 62, 47], [-59, -94, 55, 50, 37], [67, -147, 24, 29, 27], [94, -152, 22, 23, 20]],
+  br_rio: [[-62, -153, 12, 13, 5.1], [-23, -146, 17, 15, 7.0], [22, -159, 23, 19, 8.7], [48, -169, 19, 14, 6.2]],
   gt_atitlan: [[-70, -135, 66, 61, 65], [32, -166, 58, 48, 58], [78, -195, 60, 49, 61]],
-  et_highlands: [[-65, -67, 47, 35, 35], [45, -97, 55, 48, 44], [88, -143, 54, 48, 56], [-80, -175, 73, 53, 64]],
+  et_highlands: [[-51, -150, 37, 23, 24], [-23, -160, 26, 25, 35], [5, -183, 36, 30, 29], [43, -176, 33, 37, 39], [87, -182, 56, 42, 37], [-95, -208, 69, 51, 40]],
+  ke_savanna: [[-89, -166, 53, 56, 3.1], [13, -174, 63, 38, 2.4], [80, -198, 71, 47, 3.7]],
   ae_desert: [[-62, -48, 68, 29, 12], [19, -70, 50, 30, 9], [71, -107, 74, 42, 17], [-56, -132, 68, 37, 12]],
   cl_atacama: [[-56, -67, 58, 32, 15], [-16, -106, 61, 33, 11], [62, -55, 46, 26, 16], [88, -105, 59, 32, 13]],
   tr_cappadocia: [[-49, -72, 36, 29, 16], [52, -87, 37, 34, 15], [2, -129, 71, 53, 28]],
   jo_wadi_rum: [[-84, -115, 51, 34, 14], [-41, -110, 35, 29, 12], [38, -91, 26, 26, 25], [66, -106, 42, 39, 33], [110, -148, 60, 41, 43]],
   gr_santorini: [[-61, -60, 26, 32, 3], [37, -44, 31, 41, 7], [56, -65, 48, 39, 11], [78, -81, 38, 37, 11]],
+  it_amalfi: [[-104, -135, 70, 55, 33], [-58, -103, 54, 43, 29], [-23, -122, 49, 39, 42], [29, -126, 47, 42, 45], [64, -149, 52, 43, 63], [120, -161, 64, 51, 56]],
   au_outback: [[-51, -95, 47, 24, 30], [-8, -103, 48, 25, 48], [53, -120, 50, 34, 37], [98, -167, 44, 57, 50]],
   fr_provence: [[-55, -104, 64, 44, 8], [82, -139, 89, 52, 13]],
   nl_tulips: [[-61, -162, 84, 40, 2], [66, -147, 53, 46, 2]],
-  pe_andes: [[-78, -71, 62, 43, 36], [40, -88, 65, 42, 29], [105, -146, 65, 47, 52]],
+  pe_andes: [[-35, -39, 47, 34, 10.5], [29, -58, 51, 39, 14.5], [-76, -129, 65, 52, 42], [49, -126, 64, 54, 35], [105, -159, 65, 47, 49]],
+  fj_island: [[-48, -87, 39, 34, 27], [-26, -103, 48, 37, 35], [8, -126, 38, 29, 24], [54, -156, 32, 25, 12]],
+  nz_hills: [[-32, -49, 32, 29, 10], [17, -63, 31, 32, 7.5], [55, -86, 45, 33, 12], [-48, -99, 41, 38, 14], [-10, -128, 47, 42, 15]],
   fi_lapland: [[-63, -78, 55, 46, 6], [70, -95, 63, 53, 9]],
   jp_hokkaido_snow: [[-61, -75, 69, 44, 7], [79, -115, 81, 44, 11]],
   jp_sakura: [[-69, -81, 49, 33, 12], [71, -118, 56, 47, 16]],
@@ -93,11 +97,23 @@ function isSea(style: TerrainStyle, variant: string) {
 }
 
 function waterDistance(style: TerrainStyle, variant: string, seed: number, x: number, z: number): number | undefined {
+  if (variant === 'no_fjord' || variant === 'is_black_sand') return nordicWaterDistance(variant, x, z);
+  if (variant === 'hr_dubrovnik') {
+    const beach = z + 21 + x * 0.32;
+    const headland = x - (15 + 0.38 * (-z - 26) + 3.6 * Math.sin((z + 28) * 0.13));
+    const oldTown = Math.min(-z - 57 + x * 0.15, x + 39);
+    const reef = 4.6 - Math.hypot((x - 20.1) * 0.40, (z + 34.2 + (x - 20.1) * 0.19) * 1.48);
+    return Math.max(beach, headland, oldTown, reef) + rockNoise(x * 0.22, z * 0.22, seed) * 1.65;
+  }
+  if (variant === 'np_himalaya') {
+    return Math.hypot((x + 13.5 + (z + 33) * 0.26) * 0.83, (z + 33) * 1.38) - 7.8 + 2.3 * rockNoise(x * 0.32, z * 0.34, seed);
+  }
   if (!isSea(style, variant) && style !== 'fjord' && style !== 'river' && style !== 'lake') return undefined;
   const bend = Math.sin(x * 0.037 + seed % 13) * 2.5 + Math.sin(x * 0.095) * 1.1 + rockNoise(x * 0.11, 2.2, seed) * 2.2;
   if (isSea(style, variant)) {
     // The diagonal pale sand at Bãi Sao and its raised cape are visible from the side of the hall.
     const bay = variant === 'vn_phu_quoc_beach' ? 4.6 * Math.tanh(x * 0.035) : 0;
+    if (variant === 'it_amalfi') return z + 29 - bend - 6.2 * Math.tanh(x * 0.047);
     return z + 25.5 - bend - bay;
   }
   if (style === 'fjord') {
@@ -134,21 +150,55 @@ interface TerrainShape {
   readHeight: (x: number, z: number) => number;
   sea: boolean;
   water: boolean;
+  axis: number[];
 }
 
 function shapeTerrain(style: TerrainStyle, variant: string, seed: number): TerrainShape {
   const sea = isSea(style, variant);
-  const water = sea || style === 'lake' || style === 'river' || style === 'fjord';
+  const water = sea || style === 'lake' || style === 'river' || style === 'fjord' || variant === 'np_himalaya';
+  if (variant === 'us_vegas') return { sea, water, axis: AXIS, readHeight: () => -0.027 };
+  if (variant === 'hr_dubrovnik') {
+    return {
+      sea, water, axis: NORDIC_AXIS,
+      readHeight(x, z) {
+        const coast = waterDistance(style, variant, seed, x, z) ?? 0;
+        const margin = Math.max(Math.abs(x), Math.abs(z));
+        if (margin <= FLOOR_MARGIN) return -0.025;
+        const shingle = rockNoise(x * 0.52, z * 0.50, seed + 18) * smooth(coast, 0.1, 2.5);
+        const upperTown = smooth(-z, 60, 84) * smooth(x, -35, 28) * 3.6;
+        const shelf = 0.09 + smooth(coast, 0.4, 7.1) * 0.37 + shingle * 0.23 + upperTown;
+        const height = coast < 0 ? WATER_LEVEL + Math.tanh(coast * 0.16) * 2.8 : shelf;
+        return mix(-0.025, height, smooth(margin, FLOOR_MARGIN, 19.1));
+      },
+    };
+  }
+  if (variant === 'no_fjord' || variant === 'is_black_sand') {
+    const relief = variant === 'no_fjord' ? geirangerHeight : reynisfjaraHeight;
+    const sample: Parameters<typeof geirangerHeight>[3] = (x, z, salt) => rockNoise(x, z, seed + salt);
+    return {
+      sea, water, axis: NORDIC_AXIS,
+      readHeight(x, z) {
+        const distance = Math.max(Math.abs(x), Math.abs(z));
+        if (distance < FLOOR_MARGIN) return -0.025;
+        return mix(-0.025, relief(x, z, WATER_LEVEL, sample), smooth(distance, FLOOR_MARGIN, 22.6));
+      },
+    };
+  }
   const snowSummits = SNOWY.includes(variant);
   const tropicalBeach = TROPICAL.includes(variant);
   const steep = snowSummits || style === 'alpine' || style === 'fjord' || style === 'volcanic' || style === 'karst';
   const terraces = style === 'terraces';
+  const rice = variant === 'vn_mu_cang_chai';
+  const sacredValley = variant === 'pe_andes';
+  const fiji = variant === 'fj_island';
+  const hokkaido = variant === 'jp_hokkaido_snow';
   const mesas = style === 'canyon';
   const dunes = style === 'dune';
-  const reykjanes = variant === 'is_black_sand';
   const jeju = variant === 'kr_jeju';
-  const glacial = variant === 'ca_rockies' || variant === 'ar_patagonia';
-  const sedimentary = variant === 'cl_atacama' || variant === 'jo_wadi_rum';
+  const glacial = variant === 'ca_rockies' || variant === 'ar_patagonia' || variant === 'np_himalaya';
+  const sedimentary = variant === 'cl_atacama' || variant === 'jo_wadi_rum' || variant === 'et_highlands';
+  const highland = variant === 'et_highlands';
+  const amalfi = variant === 'it_amalfi';
   const dalat = variant === 'vn_da_lat';
   const buildingSite = BUILDING_SITES[variant];
   const baseRise = steep ? 35 : terraces ? 19 : mesas ? 17 : dunes ? 7 : water ? 8 : 11;
@@ -159,7 +209,7 @@ function shapeTerrain(style: TerrainStyle, variant: string, seed: number): Terra
     28 + 36 * random(i, 27, seed),
     baseRise * (0.58 + 0.92 * random(i, 9, seed)),
   ]);
-  const sideRise = jeju ? 1.3 : water ? baseRise * 0.19 : baseRise * 0.56;
+  const sideRise = jeju || variant === 'ke_savanna' ? 1.3 : water ? baseRise * 0.19 : baseRise * 0.56;
   const slopes: Relief[] = [
     ...mainRidges,
     ...[-1, 1].flatMap((side): Relief[] => [
@@ -178,6 +228,17 @@ function shapeTerrain(style: TerrainStyle, variant: string, seed: number): Terra
     const shoreRange = water ? waterDistance(style, variant, seed, x, z) : undefined;
     let floor = ambientRelief(style, seed, x, z);
     if (dalat) floor += rockNoise(x * 0.19, z * 0.16, seed + 24) * 0.92;
+    if (highland) {
+      const rim = -32 + x * 0.24 + 3.8 * Math.sin(x * 0.092) + 2.6 * Math.sin(x * 0.19);
+      const escarpment = smooth(z - rim, -5.0, 1.5);
+      const cliffCuts = rockNoise(x * 0.21, z * 0.09, seed + 97) * 4.2 * smooth(z - rim, -30, -6);
+      floor += (escarpment - 1) * (9.6 + cliffCuts);
+      floor += smooth(z - rim, -1.5, 7.5) * rockNoise(x * 0.22, z * 0.18, seed + 31) * 1.38;
+    }
+    if (hokkaido) {
+      const drift = rockNoise(x * 0.27 + z * 0.052, z * 0.41, seed + 51);
+      floor = floor * 0.72 + 0.18 + drift * 0.82;
+    }
     if (jeju) floor = floor * 0.66 + rockNoise(x * 0.29, z * 0.30, seed + 125) * 0.86;
     if (shoreRange !== undefined && shoreRange < 6.8) {
       const slope = tropicalBeach && shoreRange < 0 ? 0.046 : 0.23;
@@ -205,8 +266,6 @@ function shapeTerrain(style: TerrainStyle, variant: string, seed: number): Terra
         : dunes ? profile ** (1.56 + Math.max(0, v) * 1.25)
         : profile ** 1.32 * (0.95 + 0.24 * fold);
       if (index < mainRidges.length) {
-        if (reykjanes) farSurface = index < 2 ? (1 - smooth(radius, 0.69, 0.97)) * (0.94 + fold * 0.15)
-          : profile ** 0.48 * (0.68 + 0.38 * (1 - radius) + fold * 0.09);
         if (glacial) {
           const gully = Math.abs(Math.sin(azimuth * 4.5 + hill.phase + fold));
           const ribs = rockNoise(u * 8.8 + 5, v * 4.8 + 7, seed + index * 29);
@@ -214,16 +273,30 @@ function shapeTerrain(style: TerrainStyle, variant: string, seed: number): Terra
         }
         if (sedimentary) {
           const shelf = (1 - smooth(radius + fold * 0.12, 0.45, 1)) ** 0.56;
-          const gullies = Math.sin(azimuth * 12 + hill.phase + fold * 5) * 0.08;
+          const gullies = Math.sin(azimuth * 12 + hill.phase + fold * 5) * (highland ? 0.18 : 0.08);
           farSurface = shelf * (0.89 + fold * 0.23 + gullies * smooth(radius, 0.18, 0.65));
+        }
+        if (fiji) {
+          const ravine = rockNoise(u * 9.0, v * 7.2, seed + 221 + index);
+          farSurface = profile ** 1.03 * (0.92 + 0.54 * ravine + 0.19 * ridge);
+        }
+        if (amalfi) {
+          const incision = rockNoise(u * 7.1, v * 6.6, seed + 17 + index);
+          farSurface = profile ** 1.14 * (0.86 + 0.40 * incision + 0.18 * ridge);
         }
       }
       height = Math.max(height, farSurface * hill.height);
     }
     height += smooth(height, 2, 11) * (0.65 + height * 0.019) * rockNoise(x * 0.37, z * 0.37, seed + 36);
     if (terraces) {
-      const level = (height + floor) * 0.69;
-      height = mix(height, (Math.floor(level) + smooth(level % 1, 0.80, 0.97)) / 0.69 - floor, smooth(height, 1.1, 5.1));
+      const density = rice || sacredValley ? 0.77 : 0.69;
+      const level = (height + floor) * density;
+      const fraction = level - Math.floor(level);
+      const riser = rice ? fraction * 0.088 + 0.912 * smooth(fraction, 0.69, 0.99) : smooth(fraction, 0.80, 0.97);
+      const active = sacredValley
+        ? smooth(height, 1.5, 4.2) * (1 - smooth(z, -16.8, -15.7)) * smooth(z, -110, -96)
+        : smooth(height, 1.1, rice ? 3.4 : 5.1);
+      height = mix(height, (Math.floor(level) + riser) / density - floor, active);
     }
     const horizon = shoreRange !== undefined && shoreRange < 0 ? -2.65 : -0.025;
     let outer = mix(floor + height, horizon, smooth(distance, 285, 665));
@@ -235,7 +308,7 @@ function shapeTerrain(style: TerrainStyle, variant: string, seed: number): Terra
     return mix(-0.025, outer, smooth(distance, FLOOR_MARGIN, 22));
   }
 
-  return { readHeight, sea, water };
+  return { readHeight, sea, water, axis: rice || sacredValley || highland ? TERRACE_AXIS : variant === 'np_himalaya' ? NORDIC_AXIS : AXIS };
 }
 
 const terrainShapes = new Map<string, TerrainShape>();
@@ -255,9 +328,11 @@ export function samplePhotoTerrainHeight(style: TerrainStyle, seed: number, vari
   return terrainGridHeight(terrainShape(style, seed, variant), x, z);
 }
 
-function gridAxis() {
-  const near = IS_HANDHELD ? 2.1 : 1.35;
-  const mid = IS_HANDHELD ? 4.9 : 3.1;
+function gridAxis(detail: 'standard' | 'terraces' | 'nordic' = 'standard') {
+  const near = detail === 'terraces' ? (IS_HANDHELD ? 1.10 : 0.72)
+    : detail === 'nordic' ? (IS_HANDHELD ? 1.40 : 0.90) : IS_HANDHELD ? 2.1 : 1.35;
+  const mid = detail === 'terraces' ? (IS_HANDHELD ? 2.40 : 1.43)
+    : detail === 'nordic' ? (IS_HANDHELD ? 2.90 : 1.64) : IS_HANDHELD ? 4.9 : 3.1;
   const far = IS_HANDHELD ? 12.7 : 8.1;
   const axis = new Set([FLOOR_MARGIN, 22, 49, 148, 290, 390, 530, 660, HORIZON]);
   for (let v = near; v < 49; v += near) axis.add(v);
@@ -268,13 +343,15 @@ function gridAxis() {
 }
 
 const AXIS = gridAxis();
+const TERRACE_AXIS = gridAxis('terraces');
+const NORDIC_AXIS = gridAxis('nordic');
 
-function cellAt(point: number) {
+function cellAt(axis: number[], point: number) {
   let low = 0;
-  let high = AXIS.length - 1;
+  let high = axis.length - 1;
   while (high - low > 1) {
     const mid = (high + low) >>> 1;
-    if (AXIS[mid] > point) high = mid;
+    if (axis[mid] > point) high = mid;
     else low = mid;
   }
   return low;
@@ -282,9 +359,10 @@ function cellAt(point: number) {
 
 // Sample the same triangles as the mesh so roots and crop beds stay on the actual slope.
 function terrainGridHeight(shape: TerrainShape, x: number, z: number) {
-  const col = cellAt(x);
-  const row = cellAt(z);
-  const x0 = AXIS[col], x1 = AXIS[col + 1], z0 = AXIS[row], z1 = AXIS[row + 1];
+  const { axis } = shape;
+  const col = cellAt(axis, x);
+  const row = cellAt(axis, z);
+  const x0 = axis[col], x1 = axis[col + 1], z0 = axis[row], z1 = axis[row + 1];
   const u = clamp((x - x0) / (x1 - x0), 0, 1);
   const v = clamp((z - z0) / (z1 - z0), 0, 1);
   const b = shape.readHeight(x1, z0);
@@ -302,10 +380,17 @@ const BASALT_COAST = new Set(['is_black_sand', 'kr_jeju']);
 
 function colorTerrain(geometry: THREE.BufferGeometry, style: TerrainStyle, seed: number, variant: string, palette: TerrainPalette) {
   const blackSand = variant === 'is_black_sand';
+  const geiranger = variant === 'no_fjord';
+  const highland = variant === 'et_highlands';
+  const savanna = variant === 'ke_savanna';
+  const amalfi = variant === 'it_amalfi';
+  const himalaya = variant === 'np_himalaya';
+  const dubrovnik = variant === 'hr_dubrovnik';
+  const vegas = variant === 'us_vegas';
   const winterGround = WINTER.includes(variant);
   const snowyPeaks = SNOWY.includes(variant);
   const beachFloor = BEACH_FLOOR.has(variant);
-  const warmRock = style === 'canyon';
+  const warmRock = style === 'canyon' && !highland;
   const stoneSlope = snowyPeaks || ROCK_STYLES.includes(style);
   const exposed = new THREE.Color(palette.secondary);
   const earth = new THREE.Color(palette.shadow).lerp(exposed, 0.53);
@@ -313,6 +398,15 @@ function colorTerrain(geometry: THREE.BufferGeometry, style: TerrainStyle, seed:
   let canopy = new THREE.Color('#394e2f').lerp(new THREE.Color(palette.primary), 0.21);
   let stone = new THREE.Color('#777365').lerp(exposed, 0.43);
   let sand = new THREE.Color('#e5d2a6').lerp(exposed, 0.32);
+  if (highland) {
+    grass.set('#85764c');
+    canopy.set('#555a42');
+    stone.set('#68636a');
+  }
+  if (savanna) {
+    grass.set('#7e7445');
+    canopy.set('#5a6040');
+  }
   if (warmRock) {
     const red = variant === 'au_outback' ? '#b76038' : variant === 'jo_wadi_rum' ? '#a16844' : '#ad825e';
     stone = new THREE.Color(red).lerp(exposed, 0.46);
@@ -333,7 +427,12 @@ function colorTerrain(geometry: THREE.BufferGeometry, style: TerrainStyle, seed:
   const salt = new THREE.Color('#d5c8a9');
   const shale = new THREE.Color('#575b66');
   const forestSoil = new THREE.Color('#8d8061');
-  const headlandGrass = canopy.clone().lerp(grass, 0.59);
+  const goldenGrass = new THREE.Color('#ba9d68');
+  const fijiRock = new THREE.Color('#80755b');
+  const headlandGrass = new THREE.Color('#6b7044');
+  const wetBasalt = new THREE.Color('#2d3338');
+  const fjordWoodland = new THREE.Color('#344933');
+  const fjordCliff = new THREE.Color('#666c6d');
   const tint = new THREE.Color();
   const points = geometry.getAttribute('position');
   const normals = geometry.getAttribute('normal');
@@ -349,13 +448,26 @@ function colorTerrain(geometry: THREE.BufferGeometry, style: TerrainStyle, seed:
     const strata = Math.sin(y * (warmRock ? 1.1 : 0.46) + x * 0.031 + broad * 1.8) * 0.086;
     const land = smooth(y, 1.1, 9.5);
     tint.copy(grass).lerp(canopy, land * (0.28 + broad * 0.52));
+    if (savanna) tint.lerp(goldenGrass, 0.25 + smooth(broad + patches * 0.58, -0.09, 0.28) * 0.45);
     if (style === 'field') tint.lerp(earth, 0.34 + broad * 0.24);
     if (style === 'dune') tint.copy(sand).lerp(exposed, clamp(0.41 + broad * 0.61, 0, 1));
     if (stoneSlope) tint.lerp(stone, Math.max(warmRock ? 0.56 : 0, smooth(slope + broad * 0.19, 0.15, 0.58)));
+    if (highland) {
+      const bands = Math.sin(y * 1.24 + broad * 2.2 + x * 0.044 + z * 0.027);
+      const cliff = smooth(slope + patches * 0.22, 0.08, 0.45);
+      tint.lerp(goldenGrass, (1 - cliff) * smooth(y + patches * 3.7, -0.5, 0.9) * 0.57);
+      tint.lerp(shale, cliff * (0.35 + bands * 0.18 + patches * 0.26));
+    }
+    if (amalfi) {
+      const scarp = smooth(slope + patches * 0.42, 0.12, 0.51) * smooth(y, 1.9, 8.1);
+      const terrace = Math.sin(y * 2.1 + x * 0.061 + z * 0.033 + broad * 4.1);
+      tint.lerp(canopy, smooth(y, 3.6, 13) * (0.48 + patches * 0.73));
+      tint.lerp(stone, scarp * (0.65 + terrace * 0.21));
+    }
     if (style === 'terraces') {
       const shelf = (1 - smooth(slope, 0.04, 0.25)) * smooth(y, 0.4, 2.6);
-      const rim = smooth(0.69 * y % 1, 0.74, 0.97);
-      tint.lerp(exposed, shelf * (0.65 + broad * 0.36));
+      const rim = smooth((variant === 'pe_andes' ? 0.77 : 0.69) * y % 1, 0.74, 0.97);
+      tint.lerp(variant === 'pe_andes' ? goldenGrass : exposed, shelf * (0.65 + broad * 0.36));
       tint.lerp(earth, Math.max(rim * smooth(y, 0.7, 4.0) * 0.85, smooth(slope, 0.045, 0.37) * 0.88));
     }
     if (wet !== undefined) {
@@ -367,21 +479,55 @@ function colorTerrain(geometry: THREE.BufferGeometry, style: TerrainStyle, seed:
       tint.lerp(isSurf ? sand : earth, Math.max(drySand, nearWater)).multiplyScalar(1 - 0.30 * (1 - smooth(wet, -1.9, 1.2)) * nearWater);
     }
     if (snowyPeaks) tint.lerp(snow, smooth(y + broad * 15 - slope * 14, 23, 44) * (1 - smooth(slope, 0.44, 0.81) * 0.75));
+    if (himalaya) {
+      const scree = rockNoise(x * 0.62, z * 0.57, seed + 86);
+      const debris = smooth(slope + broad * 0.46 + patches * 0.59 + scree * 0.39, -0.06, 0.43);
+      const shore = smooth(wet ?? 0, -0.3, 2.9 + patches * 3.8);
+      const snowfield = shore * (1 - debris) * (0.84 + smooth(patches + scree * 0.34, -0.24, 0.12) * 0.16);
+      tint.lerp(shale, 0.75 + debris * 0.25).lerp(snow, snowfield);
+    }
     if (winterGround) tint.lerp(snow, 0.86 - slope * 0.30 + broad * 0.07);
+    if (variant === 'jp_hokkaido_snow') {
+      tint.lerp(earth, smooth(patches + broad * 0.22, 0.095, 0.25) * 0.53);
+    }
     if (BASALT_COAST.has(variant) && wet !== undefined) {
       const headland = smooth(y + patches * 5, 11, 22) * (1 - smooth(slope, 0.08, 0.58));
       const coast = 1 - smooth(wet + broad * 8, -5, variant === 'kr_jeju' ? 29 : 36);
       tint.lerp(basalt, Math.max(coast * (1 - headland), smooth(slope, 0.075, 0.47)) * 0.86);
-      if (blackSand) tint.lerp(headlandGrass, headland * 0.91);
+      if (blackSand) {
+        const grassShelf = smooth(y, 3.2, 13.5) * (1 - smooth(slope - broad * 0.32, 0.10, 0.55));
+        const turfStreaks = smooth(-x, 34, 103) * smooth(y, 1.5, 9.2)
+          * (1 - smooth(slope - broad * 0.94 + patches * 0.31, 0.27, 0.68));
+        tint.lerp(headlandGrass, Math.max(headland, grassShelf, turfStreaks) * (0.82 + patches * 0.32));
+        const wrack = Math.sin(wet * 2.8 + patches * 9 + broad * 4);
+        tint.lerp(wetBasalt, (1 - smooth(y, 0.05, 1.15)) * (0.67 + 0.23 * wrack));
+      }
       if (variant === 'kr_jeju') {
         const exposedBasalt = (1 - smooth(wet + patches * 5, 2.1, 16.8)) * smooth(Math.max(Math.abs(x), Math.abs(z)), 15.5, 19.0);
         tint.lerp(basalt, exposedBasalt * 0.69);
       }
     }
+    if (geiranger) {
+      const bedding = Math.sin(y * 1.24 - x * 0.076 + z * 0.038 + broad * 3.9);
+      const exposed = smooth(slope + patches * 0.28, 0.18, 0.63) * smooth(y, 1.0, 6.0);
+      tint.lerp(fjordWoodland, smooth(y, 0.65, 13) * (0.73 + patches * 0.38));
+      tint.lerp(fjordCliff, exposed * (0.57 + broad * 0.28 + bedding * 0.19));
+      const snowfield = smooth(y + broad * 20 - slope * 13, 37.5, 49.3);
+      tint.lerp(snow, snowfield * smooth(-patches + broad * 0.54, -0.19, 0.16) * 0.76);
+    }
     if (variant === 'vn_da_lat') {
       const woodland = smooth(Math.max(Math.abs(x), Math.abs(z)), 15.4, 22);
       tint.lerp(forestSoil, woodland * smooth(patches + broad * 0.34, -0.07, 0.27) * 0.67);
       tint.lerp(canopy, woodland * smooth(-broad - patches * 0.28, 0.02, 0.21) * 0.49);
+    }
+    if (variant === 'nz_hills') {
+      const dryGrass = smooth(y + broad * 4.0, 1.0, 8.2) * (0.60 + 0.30 * smooth(slope, 0.03, 0.27));
+      tint.lerp(goldenGrass, dryGrass);
+    }
+    if (variant === 'fj_island') {
+      const bluff = smooth(y, 1.1, 10.5);
+      tint.lerp(canopy, bluff * (0.55 + broad * 0.48));
+      tint.lerp(fijiRock, bluff * smooth(slope + patches * 0.57, 0.12, 0.53) * 0.82);
     }
     if (variant === 'ca_rockies' || variant === 'ar_patagonia') {
       const seam = Math.sin(y * 1.85 + x * 0.071 + broad * 3.2);
@@ -396,6 +542,11 @@ function colorTerrain(geometry: THREE.BufferGeometry, style: TerrainStyle, seed:
       }
       tint.lerp(earth, rock * smooth(-seam + broad * 0.6, 0.14, 0.88) * 0.59);
     }
+    if (dubrovnik) {
+      const damp = 1 - smooth((wet ?? 0) + patches * 0.9, -0.11, 2.8);
+      tint.copy(shale).lerp(stone, 0.42 + broad * 0.38).multiplyScalar(1.12 - damp * 0.31);
+    }
+    if (vegas) tint.set('#777679').multiplyScalar(0.92 + broad * 0.12 + patches * 0.09);
     tint.multiplyScalar(1.01 + broad * 0.34 + patches * 0.23 + (warmRock ? strata : strata * 0.33));
     tint.toArray(colors, i * 3);
   }
@@ -403,7 +554,7 @@ function colorTerrain(geometry: THREE.BufferGeometry, style: TerrainStyle, seed:
 }
 
 function buildTerrain(shape: TerrainShape, { style, seed, variant, palette }: TerrainProps) {
-  const axis = AXIS;
+  const { axis } = shape;
   const groundPoints: number[] = [];
   const groundFaces: number[] = [];
   const textures: number[] = [];
@@ -411,7 +562,8 @@ function buildTerrain(shape: TerrainShape, { style, seed, variant, palette }: Te
   const waterFaces: number[] = [];
   const depths: number[] = [];
   const jeju = variant === 'kr_jeju';
-  const waterReach: number[] = jeju ? [] : depths;
+  const blackSand = variant === 'is_black_sand';
+  const waterReach: number[] = jeju || blackSand ? [] : depths;
   for (const z of axis) {
     for (const x of axis) {
       const height = shape.readHeight(x, z);
@@ -421,7 +573,11 @@ function buildTerrain(shape: TerrainShape, { style, seed, variant, palette }: Te
         waterPoints.push(x, WATER_LEVEL, z);
         const depth = WATER_LEVEL - height;
         depths.push(depth);
-        if (jeju) {
+        if (blackSand) {
+          // Allow runup only at the beach. The recessed ceremony floor is inland.
+          const shore = nordicWaterDistance(variant, x, z);
+          waterReach.push(depth + (shore !== undefined && Math.abs(shore) < 2.4 ? 0.065 : 0));
+        } else if (jeju) {
           const runup = z < -17.3 && z > -35 && Math.abs(x) < 55
             && (waterDistance(style, variant, seed, x, z) ?? 5) < 3.2;
           waterReach.push(depth + (runup ? 0.29 : 0));
@@ -484,6 +640,8 @@ const waterFragment = /* glsl */ `
   uniform float time;
   uniform float surf;
   uniform float lagoon;
+  uniform vec3 sunDirection;
+  uniform vec3 sunColor;
   varying vec3 vWorld;
   varying float vDepth;
 
@@ -523,6 +681,12 @@ const waterFragment = /* glsl */ `
     float lace = (1.0 - smoothstep(0.018, 0.11, abs(vDepth - breaker))) * smoothstep(0.26, 0.79, wind + ripples);
     float wash = (1.0 - smoothstep(0.013, 0.13, vDepth)) * smoothstep(0.14, 0.77, wind);
     water = mix(water, foamColor, surf * clamp(lace * 0.66 + wash * 0.56, 0.0, 1.0));
+    if (sunColor.r > 0.0) {
+      vec3 halfVector = normalize(V + sunDirection);
+      vec3 rippleNormal = normalize(vec3((wind - 0.5) * 0.13, 1.0, (ripples + wave) * 0.36));
+      float sunGlint = pow(max(dot(halfVector, rippleNormal), 0.0), 88.0);
+      water += sunColor * sunGlint * (0.27 + 0.71 * smoothstep(-0.15, 0.35, ripples + wave));
+    }
     gl_FragColor = vec4(water, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -533,27 +697,52 @@ const waterFragment = /* glsl */ `
 function TerrainWater({ geometry, sea, variant, palette }: { geometry: THREE.BufferGeometry; sea: boolean; variant: string; palette: TerrainPalette }) {
   const uniforms = useMemo(() => {
     const tropical = TROPICAL.includes(variant);
-    const ice = variant === 'is_black_sand' || variant === 'no_fjord';
-    const dark = ['au_sydney', 'hu_budapest', 'hk_harbour'].includes(variant);
+    const ice = variant === 'is_black_sand';
+    const fjord = variant === 'no_fjord';
+    const dark = ['au_sydney', 'cz_prague', 'hu_budapest', 'hk_harbour'].includes(variant);
     const glacial = variant === 'ca_rockies';
+    const softGlint = variant === 'hr_dubrovnik';
+    const sun = variant === 'eg_nile' || variant === 'in_udaipur' || softGlint ? getPhotoHallLighting(variant)?.key : undefined;
     const water = new THREE.Color(glacial ? '#247c94' : tropical ? '#399aab' : ice ? '#254c60' : '#365e68');
     const blue = new THREE.Color(glacial ? '#47a9af' : tropical ? '#8bcdbb' : ice ? '#7c9da8' : '#648e87');
     const reflection = new THREE.Color(dark ? '#435776' : '#b4c6d2').lerp(new THREE.Color(palette.primary), dark ? 0.40 : 0.24);
+    if (fjord) {
+      water.set('#123c49');
+      blue.set('#315c64');
+      reflection.set('#728895');
+    }
+    if (variant === 'np_himalaya') {
+      water.set('#244956');
+      blue.set('#486b72');
+      reflection.set('#7f9aaf');
+    }
+    if (variant === 'hr_dubrovnik') {
+      water.set('#2a415a');
+      blue.set('#646773');
+      reflection.set('#96858b');
+    }
     if (dark) {
       water.multiplyScalar(0.30);
       blue.multiplyScalar(0.44);
       reflection.multiplyScalar(0.49);
     }
+    if (sun && !softGlint) {
+      water.set('#364e59');
+      blue.set('#67786f');
+      reflection.set('#857e73');
+    }
     return {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       time: { value: 0 },
-      surf: { value: sea && !dark ? 1 : 0 },
+      surf: { value: sea && !dark ? (variant === 'hr_dubrovnik' ? 0.35 : 1) : 0 },
       lagoon: { value: tropical ? 1 : 0 },
       chop: { value: sea ? 0.017 : 0.005 },
       deep: { value: water.lerp(new THREE.Color(palette.shadow), 0.13) },
       shallow: { value: blue },
       skyReflection: { value: reflection },
-      foamColor: { value: new THREE.Color(dark ? '#7e9aa7' : '#eeeee8') },
+      foamColor: { value: new THREE.Color(softGlint ? '#9ba3b0' : dark || fjord ? '#7e9aa7' : '#eeeee8') },
+      sunDirection: { value: sun ? new THREE.Vector3(...sun[0]).normalize() : new THREE.Vector3(0, 1, 0) },
+      sunColor: { value: sun ? new THREE.Color(sun[1]).multiplyScalar(softGlint ? 0.32 : 0.76) : new THREE.Color(0, 0, 0) },
     };
   }, [sea, variant, palette]);
   useFrame(({ clock }) => { uniforms.time.value = clock.elapsedTime; });
@@ -612,8 +801,8 @@ function fieldRows(shape: TerrainShape, seed: number, variant: string, palette: 
     const dye = new THREE.Color(tulip ? tulipRowColor(row) : lavender ? lavenderRowColor(row) : vineyardColors[row % vineyardColors.length]);
     const rowCenter = tulip ? -21 - row * 2.20 : (row - count / 2 + 0.5) * 2.17;
     const width = tulip ? 0.81 : 0.65 + 0.09 * random(row, 3, seed);
-    const height = tulip ? 0.29 : lavender ? 0.49 : 0.59;
     const shoulder = lavender && Math.abs(rowCenter) > 16.2 && Math.abs(rowCenter) < 24;
+    const height = tulip ? 0.29 : lavender ? (shoulder ? 0.04 : 0.37) : 0.59;
     const base = positions.length / 3;
     for (let j = 0; j <= along; j++) {
       const t = j / along;
@@ -628,9 +817,11 @@ function fieldRows(shape: TerrainShape, seed: number, variant: string, palette: 
         const plant = Math.max(0, 1 - normalized ** 2) * crown;
         const patch = random(row * 23 + j, k, seed);
         const near = shoulder ? smooth(z, -23, -12) : 0;
-        const y = terrainGridHeight(shape, x, z) + plant * height * (0.90 + 0.20 * patch) * (1 - near * 0.29);
+        const uneven = lavender ? 0.63 + 0.56 * patch : 0.90 + 0.20 * patch;
+        const y = terrainGridHeight(shape, x, z) + plant * height * uneven * (1 - near * 0.29);
         positions.push(x, y, z);
-        tint.copy(underside).lerp(dye, smooth(plant + patch * 0.14, 0.20, 0.78)).multiplyScalar(0.69 + 0.47 * patch);
+        const colorCover = smooth(plant + patch * 0.14, 0.20, 0.78) * (shoulder ? 0.24 : 1);
+        tint.copy(underside).lerp(dye, colorCover).multiplyScalar(0.69 + 0.47 * patch);
         tint.toArray(vertexColors, vertexColors.length);
         uv.push(x * 0.30, -z * 0.30);
         if (j === 0 || k === 0) continue;
@@ -684,23 +875,24 @@ function CropRows({ shape, seed, variant, palette }: { shape: TerrainShape; seed
 const STONE_GEOMETRY = new THREE.DodecahedronGeometry(1, 1);
 const STONE_MATERIAL = new THREE.MeshStandardMaterial({ roughness: 0.94 });
 
-function LooseStone({ seed, shape, palette }: { seed: number; shape: TerrainShape; palette: TerrainPalette }) {
+function LooseStone({ seed, shape, palette, snow }: { seed: number; shape: TerrainShape; palette: TerrainPalette; snow: boolean }) {
   const { rocks, scannedBoulders, scannedMossRocks } = useMemo(() => {
-    const count = IS_HANDHELD ? 65 : 152;
+    const count = snow ? (IS_HANDHELD ? 16 : 34) : IS_HANDHELD ? 65 : 152;
     const pieces: Instance[] = [];
     const boulders: ScatterItem[] = [];
     const mossRocks: ScatterItem[] = [];
-    const stone = new THREE.Color('#807163').lerp(new THREE.Color(palette.secondary), 0.31);
+    const stone = new THREE.Color(snow ? '#aebaca' : '#807163').lerp(new THREE.Color(palette.secondary), 0.31);
     for (let i = 0; i < count; i++) {
       const side = i % 2 ? -1 : 1;
       const x = i % 4 === 0 ? side * (17 + random(i, 7, seed) * 28) : (random(i, 7, seed) - 0.5) * 105;
       const z = i % 4 === 0 ? (random(i, 9, seed) - 0.62) * 47 : -17.2 - random(i, 9, seed) * 33;
       const height = terrainGridHeight(shape, x, z);
       if (height <= WATER_LEVEL + 0.025) continue;
-      const radius = 0.048 + random(i, 14, seed) ** 4 * 1.18;
+      const radius = 0.048 + random(i, 14, seed) ** 4 * (snow ? 0.45 : 1.18);
       const y = height + radius * 0.11;
       const col = stone.clone().multiplyScalar(0.64 + random(i, 46, seed) * 0.71);
       pieces.push({ position: [x, y, z], scale: [radius * 1.28, radius * 0.68, radius * 0.86], rotation: [random(i, 24, seed), random(i, 52, seed) * 6.28, -0.37 + random(i, 6, seed)], color: `#${col.getHexString()}` });
+      if (snow) continue;
       if (i < 16) {
         boulders.push({ position: [x, height - 0.04, z], rotationY: random(i, 52, seed) * 6.28, scale: 0.65 + random(i, 14, seed) * 1.15 });
       } else if (i < 42) {
@@ -708,7 +900,7 @@ function LooseStone({ seed, shape, palette }: { seed: number; shape: TerrainShap
       }
     }
     return { rocks: pieces, scannedBoulders: boulders, scannedMossRocks: mossRocks };
-  }, [seed, shape, palette]);
+  }, [seed, shape, palette, snow]);
   return (
     <group>
       <InstancedSet geometry={STONE_GEOMETRY} material={STONE_MATERIAL} items={rocks} castShadow={false} />
@@ -729,14 +921,17 @@ export function PhotoTerrain({ style, seed, variant, palette }: TerrainProps) {
   }, [ground, water]);
   const mineral = ROCK_STYLES.includes(style);
   const normal = mineral || style === 'terraces' ? 'stone' : 'micro';
-  const surface: PhSurfaceKind = WINTER.includes(variant) ? 'snow'
-    : BEACH_FLOOR.has(variant) || style === 'dune' || style === 'canyon' ? 'sand' : 'grass';
+  const surface: PhSurfaceKind = variant === 'hr_dubrovnik' || variant === 'us_vegas' ? 'stone'
+    : WINTER.includes(variant) || variant === 'np_himalaya' ? 'snow'
+    : BEACH_FLOOR.has(variant) || style === 'dune' || (style === 'canyon' && variant !== 'et_highlands') ? 'sand' : 'grass';
   const photo = usePhSurface(surface, 1 / 0.185);
   const jeju = variant === 'kr_jeju';
+  const nordic = variant === 'no_fjord' || variant === 'is_black_sand';
+  const surfaceDetail = variant === 'vn_mu_cang_chai' ? riceTerraceDetail : nordic ? nordicCliffDetail : terrainPhotoDetail;
   return <group name={`reference-terrain-${style}`}>
     <mesh geometry={ground} name="reference-shaped-ground" receiveShadow userData={{ noCastShadow: true }}>
       <meshStandardMaterial
-        vertexColors roughness={0.93} map={photo?.map} onBeforeCompile={terrainPhotoDetail}
+        vertexColors roughness={0.93} map={photo?.map} onBeforeCompile={surfaceDetail}
         roughnessMap={detailRoughness(normal)} normalMap={mineral ? detailNormal(normal) : photo?.normalMap ?? detailNormal(normal)}
         normalScale={GROUND_NORMAL_SCALE}
       />
@@ -745,9 +940,10 @@ export function PhotoTerrain({ style, seed, variant, palette }: TerrainProps) {
       ? <JejuCoast geometry={water} seed={seed} ground={groundHeight} coast={coast} />
       : <TerrainWater geometry={water} sea={shape.sea} variant={variant} palette={palette} />)}
     {jeju && <JejuOffshoreCliffs />}
+    {variant === 'is_black_sand' && <ReynisdrangarStacks />}
     {style === 'field' && <CropRows shape={shape} seed={seed} variant={variant} palette={palette} />}
     {!jeju && (hasPhotoRockOutcrops(variant) ? <PhotoRockOutcrops variant={variant} seed={seed} ground={groundHeight} />
-      : mineral && <LooseStone seed={seed} shape={shape} palette={palette} />)}
+      : mineral && <LooseStone seed={seed} shape={shape} palette={palette} snow={variant === 'jp_hokkaido_snow'} />)}
   </group>;
 }
 
@@ -758,4 +954,76 @@ function terrainPhotoDetail(shader: THREE.WebGLProgramParametersWithUniforms) {
     diffuseColor.rgb *= 0.75 + sqrt(max(grain, 0.0)) * 0.56;
   `);
   shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', map);
+}
+
+function nordicCliffDetail(shader: THREE.WebGLProgramParametersWithUniforms) {
+  terrainPhotoDetail(shader);
+  shader.vertexShader = `varying vec3 vNordicGround; varying float vNordicSlope;\n${shader.vertexShader}`
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNordicGround = position;\nvNordicSlope = 1.0 - normal.y;');
+  shader.fragmentShader = `
+    varying vec3 vNordicGround;
+    varying float vNordicSlope;
+    float nordicHash(vec3 p) {
+      p = fract(p * 0.1031);
+      p += dot(p, p.yzx + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+    float nordicGrain(vec3 p) {
+      vec3 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(nordicHash(i), nordicHash(i + vec3(1,0,0)), f.x),
+                     mix(nordicHash(i + vec3(0,1,0)), nordicHash(i + vec3(1,1,0)), f.x), f.y),
+                 mix(mix(nordicHash(i + vec3(0,0,1)), nordicHash(i + vec3(1,0,1)), f.x),
+                     mix(nordicHash(i + vec3(0,1,1)), nordicHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+    }
+    ${shader.fragmentShader}
+  `.replace('#include <color_fragment>', `#include <color_fragment>
+    vec3 p = vNordicGround;
+    float macro = nordicGrain(p * vec3(0.44, 0.32, 0.48));
+    float bedding = p.y + p.x * 0.061 - p.z * 0.044 + 1.4 * macro;
+    float ledges = nordicGrain(vec3(p.x * 0.49, bedding * 4.9, p.z * 0.56));
+    float fractures = nordicGrain((p + vec3(p.y * 0.14, 0.0, -p.y * 0.13)) * vec3(1.88, 0.49, 1.73));
+    float wall = smoothstep(0.17, 0.58, vNordicSlope) * smoothstep(0.50, 4.10, p.y);
+    float detail = 1.0 - smoothstep(0.095, 0.27, length(fwidth(p)));
+    float gravel = nordicGrain(p * 21.0);
+    float streaks = smoothstep(0.45, 0.76, ledges * 0.62 + fractures * 0.25 + macro * 0.13);
+    diffuseColor.rgb *= 0.77 + macro * 0.40 + (gravel - 0.5) * 0.20 * detail;
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.66 + 0.53 * ledges)
+      + vec3(0.072, 0.074, 0.076) * streaks, wall * (0.61 + macro * 0.25));
+  `);
+}
+
+function riceTerraceDetail(shader: THREE.WebGLProgramParametersWithUniforms) {
+  terrainPhotoDetail(shader);
+  shader.vertexShader = `varying vec3 vRiceGround;\n${shader.vertexShader}`
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRiceGround = position;');
+  shader.fragmentShader = `
+    varying vec3 vRiceGround;
+    float riceHash(vec2 p) {
+      vec3 q = fract(vec3(p.xyx) * 0.1031);
+      q += dot(q, q.yzx + 33.33);
+      return fract((q.x + q.y) * q.z);
+    }
+    float riceNoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(riceHash(i), riceHash(i + vec2(1, 0)), f.x),
+                 mix(riceHash(i + vec2(0, 1)), riceHash(i + 1.0), f.x), f.y);
+    }
+    ${shader.fragmentShader}
+  `.replace('#include <color_fragment>', `#include <color_fragment>
+    vec3 paddy = vRiceGround;
+    float level = paddy.y * 0.77;
+    float lip = fract(level);
+    float riser = smoothstep(0.10, 0.21, lip) * (1.0 - smoothstep(0.78, 0.97, lip));
+    float fields = smoothstep(1.6, 4.0, paddy.y) * (1.0 - smoothstep(30.0, 40.0, paddy.y));
+    float waterline = riceNoise(paddy.xz * 0.091 + vec2(0.0, floor(level) * 0.13));
+    float patches = riceNoise(paddy.xz * 0.047 + vec2(4.2, -3.6));
+    float seedlings = riceNoise(paddy.xz * vec2(1.2, 0.78));
+    vec3 rice = mix(vec3(0.085, 0.214, 0.033), vec3(0.49, 0.44, 0.133), smoothstep(0.27, 0.72, patches));
+    rice = mix(rice, vec3(0.28, 0.31, 0.20), smoothstep(0.60, 0.83, waterline));
+    rice *= 0.81 + seedlings * 0.32;
+    vec3 bank = mix(vec3(0.086, 0.074, 0.021), vec3(0.24, 0.17, 0.058), waterline);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(rice, bank, riser * 0.91), fields * 0.90);
+  `);
 }

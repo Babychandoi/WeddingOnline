@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dbRepo } from '@dco/database';
-import { filterVietnameseProfanity, sanitizePersonId, type AvatarConfig, type GuestSide } from '@dco/shared';
+import { filterVietnameseProfanity, isHallAwaitingActivation, sanitizePersonId, type AvatarConfig, type GuestSide } from '@dco/shared';
 import { signJoinToken, verifyPin, verifyRoleInviteToken } from '@dco/shared/server';
 import { fetchWeddingShards } from '@/lib/realtimeClient';
 import { getRuntimeEnv, isLocalRequestHost } from '@/lib/runtimeEnv';
@@ -18,11 +18,21 @@ export async function POST(
   if (wedding.invitationOnly) {
     return NextResponse.json({ error: 'INVITATION_ONLY', message: 'Đám cưới này chỉ có thiệp cưới online, không có sảnh 3D.' }, { status: 403 });
   }
-  if (wedding.status === 'EXPIRED_TRIAL') {
+  const awaitingActivation = isHallAwaitingActivation(wedding);
+  if (wedding.status === 'EXPIRED_TRIAL' && !awaitingActivation) {
     return NextResponse.json({ error: 'TRIAL_EXPIRED' }, { status: 403 });
   }
   if (wedding.status === 'ARCHIVED_2D_FOREVER') {
     return NextResponse.json({ error: 'ARCHIVED_2D_FOREVER' }, { status: 403 });
+  }
+
+  const isPlaza = wedding.tier === 'PUBLIC_PLAZA';
+  const auth = await getSessionFromRequest(req);
+  if (awaitingActivation && auth?.user.id !== wedding.ownerId) {
+    return NextResponse.json(
+      { error: 'HALL_AWAITING_PAYMENT', message: 'Sảnh cưới chưa được kích hoạt. Bạn có thể vào sau khi chủ phòng hoàn tất thanh toán.' },
+      { status: 403 }
+    );
   }
 
   const body = (await req.json().catch(() => ({}))) as {
@@ -35,9 +45,6 @@ export async function POST(
     guestId?: string;
   };
 
-  const isPlaza = wedding.tier === 'PUBLIC_PLAZA';
-  const auth = await getSessionFromRequest(req);
-
   // Mandatory Social OAuth on ALL non-Plaza weddings (including 24h Trial & Real SaaS)
   if (!isPlaza && !auth) {
     return NextResponse.json(
@@ -49,7 +56,7 @@ export async function POST(
     );
   }
 
-  if (!isPlaza && wedding.pinHash) {
+  if (!isPlaza && wedding.pinHash && !awaitingActivation) {
     if (!body.pin || !verifyPin(body.pin.trim(), wedding.pinHash)) {
       return NextResponse.json({ error: 'INVALID_PIN' }, { status: 403 });
     }

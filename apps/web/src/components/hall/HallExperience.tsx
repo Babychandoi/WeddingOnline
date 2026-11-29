@@ -90,6 +90,7 @@ interface HallExperienceProps {
   layout: SceneLayoutDocument;
   initialPhotos: PhotoAssetRecord[];
   initialGuestbook: GuestbookEntryRecord[];
+  ownerPreview?: boolean;
 }
 
 const DEFAULT_BOUQUET: BouquetView = {
@@ -133,6 +134,7 @@ export const HallExperience: React.FC<HallExperienceProps> = ({
   layout,
   initialPhotos,
   initialGuestbook,
+  ownerPreview = false,
 }) => {
   const isPlaza = wedding.tier === 'PUBLIC_PLAZA';
   const [authUser, setAuthUser] = useState<{
@@ -876,6 +878,12 @@ export const HallExperience: React.FC<HallExperienceProps> = ({
               )}
             </div>
 
+            {ownerPreview && (
+              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                Bản xem trước của chủ phòng · Sảnh đang chờ thanh toán
+              </p>
+            )}
+
             {/* Name and side */}
             <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]">
               <label className="block">
@@ -1075,7 +1083,7 @@ export const HallExperience: React.FC<HallExperienceProps> = ({
               className="min-h-[52px] w-full"
             >
               {joining ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {joining ? 'Đang bước vào sảnh…' : 'Mang nhân vật vào sảnh cưới'}
+              {joining ? 'Đang bước vào sảnh…' : ownerPreview ? 'Vào bản xem trước 3D' : 'Mang nhân vật vào sảnh cưới'}
             </LiquidMetalButton>
             <p className="mt-1.5 truncate text-center text-[11px] text-slate-500 lg:hidden">{lookLabel}</p>
           </div>
@@ -1098,6 +1106,10 @@ export const HallExperience: React.FC<HallExperienceProps> = ({
                   localSessionId={localSessionId}
                   players={players}
                   npcs={npcs}
+                  coupleFaces={{
+                    brideFaceUrl: wedding.ceremonyConfig?.brideFaceUrl,
+                    groomFaceUrl: wedding.ceremonyConfig?.groomFaceUrl,
+                  }}
                   motionStore={motionStoreRef.current}
                   bouquet={bouquet}
                   activeRitual={activeRitual}
@@ -1144,6 +1156,9 @@ export const HallExperience: React.FC<HallExperienceProps> = ({
                         <span className="tabular-nums flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
                           <Users className="h-3 w-3" /> {players.length}
                         </span>
+                        {ownerPreview && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Bản xem trước</span>
+                        )}
                         {shards.length > 1 && (
                           <select
                             value={shardIndex}

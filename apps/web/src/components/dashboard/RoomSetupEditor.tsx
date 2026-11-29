@@ -12,6 +12,7 @@ import {
   type PlacedPrefab,
   type SceneLayoutDocument,
 } from '@dco/shared';
+import { WeddingCouplePicker } from './WeddingCouplePicker';
 
 /** 'none' in a spot = the couple chose to show no photo there (matches VenueScene) */
 const NO_PHOTO = 'none';
@@ -96,19 +97,28 @@ export function RoomSetupEditor({
   const [layout, setLayout] = useState(initialLayout);
   const [bride, setBride] = useState(() => couplePersonId('BRIDE', wedding.ceremonyConfig?.bridePersonId));
   const [groom, setGroom] = useState(() => couplePersonId('GROOM', wedding.ceremonyConfig?.groomPersonId));
-  const [dirty, setDirty] = useState(false);
+  const [brideFace, setBrideFace] = useState<string | null>(() => wedding.ceremonyConfig?.brideFaceUrl ?? null);
+  const [groomFace, setGroomFace] = useState<string | null>(() => wedding.ceremonyConfig?.groomFaceUrl ?? null);
+  const [photosDirty, setPhotosDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const gallery = useMemo(() => photos.filter((p) => p.type === 'PRE_WEDDING_GALLERY'), [photos]);
   const spots = useMemo(() => spotsOf(layout), [layout]);
+  const coupleDirty =
+    bride !== couplePersonId('BRIDE', wedding.ceremonyConfig?.bridePersonId) ||
+    groom !== couplePersonId('GROOM', wedding.ceremonyConfig?.groomPersonId) ||
+    (brideFace ?? null) !== (wedding.ceremonyConfig?.brideFaceUrl ?? null) ||
+    (groomFace ?? null) !== (wedding.ceremonyConfig?.groomFaceUrl ?? null);
+  const dirty = photosDirty || coupleDirty;
 
   const updateMeta = (instanceId: string, patch: { mediaSlotId?: string | undefined; customLabel?: string | undefined }) => {
+    if (saving) return;
     setLayout((prev) => ({
       ...prev,
       prefabs: prev.prefabs.map((p) => (p.instanceId === instanceId ? { ...p, meta: { ...p.meta, ...patch } } : p)),
     }));
-    setDirty(true);
+    setPhotosDirty(true);
     setMessage(null);
   };
 
@@ -130,14 +140,17 @@ export function RoomSetupEditor({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          layoutData: layout,
-          ceremonyConfig: { ...(wedding.ceremonyConfig ?? {}), bridePersonId: bride, groomPersonId: groom },
+          layoutData: photosDirty ? layout : undefined,
+          coupleAppearance: coupleDirty
+            ? { bridePersonId: bride, groomPersonId: groom, brideFaceUrl: brideFace, groomFaceUrl: groomFace }
+            : undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error((data.errors && data.errors[0]) || data.message || data.error || 'Lưu thất bại');
+      if (data.scene?.layoutData) setLayout(data.scene.layoutData);
       onSaved(data.scene?.layoutData ?? layout, data.wedding);
-      setDirty(false);
+      setPhotosDirty(false);
       setMessage({ ok: true, text: 'Đã lưu. Khách vào sảnh sẽ thấy ngay; ai đang ở trong sảnh thấy khi tải lại trang.' });
     } catch (err) {
       setMessage({ ok: false, text: err instanceof Error ? err.message : 'Lưu thất bại' });
@@ -153,9 +166,7 @@ export function RoomSetupEditor({
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
         <div className="max-w-2xl">
           <h3 className="text-base font-bold text-slate-900">Setup phòng cưới</h3>
-          <p className="mt-1 text-sm text-slate-600">
-            Chọn nhân vật cho cô dâu chú rể và đặt ảnh cưới vào từng vị trí trong sảnh 3D: màn hình sân khấu, bảng chào mừng ở cổng và các giá ảnh dọc lối đi.
-          </p>
+          <p className="mt-1 text-sm text-slate-600">Chọn cô dâu chú rể và đặt ảnh cưới ở sân khấu, cổng chào hoặc dọc lối đi.</p>
         </div>
         <Link href={`/w/${wedding.slug}`} target="_blank" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
           <ExternalLink className="h-3.5 w-3.5" /> Xem sảnh 3D
@@ -164,29 +175,45 @@ export function RoomSetupEditor({
 
       {/* Couple */}
       <section className="space-y-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Cô dâu &amp; chú rể trong sảnh</h3>
-        <PersonPicker
-          title={`Cô dâu ${wedding.brideName}`}
-          people={BRIDE_PEOPLE}
-          value={bride}
-          onChange={(id) => {
-            setBride(id);
-            setDirty(true);
+        <WeddingCouplePicker
+          weddingSlug={wedding.slug}
+          brideId={bride}
+          groomId={groom}
+          brideFaceUrl={brideFace}
+          groomFaceUrl={groomFace}
+          disabled={saving}
+          onSelect={(brideId, groomId) => {
+            setBride(brideId);
+            setGroom(groomId);
+            setMessage(null);
           }}
-          drawnLabel="Hình vẽ (váy cưới)"
-          note="Người thật mặc thêm váy cưới trắng, voan và vương miện; có dáng đứng, vẫy tay như thật."
-        />
-        <PersonPicker
-          title={`Chú rể ${wedding.groomName}`}
-          people={GROOM_PEOPLE}
-          value={groom}
-          onChange={(id) => {
-            setGroom(id);
-            setDirty(true);
+          onChangeFaces={(nextBrideFace, nextGroomFace) => {
+            setBrideFace(nextBrideFace);
+            setGroomFace(nextGroomFace);
+            setMessage(null);
           }}
-          drawnLabel="Hình vẽ (vest chú rể)"
-          note="Khi chủ phòng hoặc cô dâu chú rể nhập vai, nhân vật trong sảnh là người đã chọn ở đây."
         />
+        <details className="rounded-xl border border-slate-200 px-3 py-2">
+          <summary className="cursor-pointer py-1 text-sm font-semibold text-slate-700">Chọn riêng theo mẫu cũ</summary>
+          <fieldset disabled={saving} className="mt-3 min-w-0 space-y-4">
+            <PersonPicker
+              title={`Cô dâu ${wedding.brideName}`}
+              people={BRIDE_PEOPLE}
+              value={bride}
+              onChange={(id) => { setBride(id); setMessage(null); }}
+              drawnLabel="Hình vẽ (váy cưới)"
+              note="Nhân vật trong váy cưới trắng và voan."
+            />
+            <PersonPicker
+              title={`Chú rể ${wedding.groomName}`}
+              people={GROOM_PEOPLE}
+              value={groom}
+              onChange={(id) => { setGroom(id); setMessage(null); }}
+              drawnLabel="Hình vẽ (vest chú rể)"
+              note="Nhân vật mặc vest hoặc blazer."
+            />
+          </fieldset>
+        </details>
       </section>
 
       {/* Photo spots */}
@@ -282,7 +309,7 @@ export function RoomSetupEditor({
       </section>
 
       {/* Sticky save bar */}
-      <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur">
+      <div className={`${dirty ? 'sticky bottom-4 z-10 shadow-lg backdrop-blur' : ''} flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3`}>
         <p className={`text-xs ${message ? (message.ok ? 'text-emerald-700' : 'text-rose-700') : 'text-slate-500'}`} role="status">
           {message?.text ?? (dirty ? 'Có thay đổi chưa lưu.' : 'Mọi thay đổi đã được lưu.')}
         </p>

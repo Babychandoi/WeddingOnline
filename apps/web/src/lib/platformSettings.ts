@@ -91,6 +91,8 @@ export const PLATFORM_SETTING_DEFS: SettingDefinition[] = [
     group: 'storage',
     label: 'Cloudflare Account ID',
     secret: false,
+    placeholder: '32 ký tự hex trong Cloudflare Dashboard',
+    help: 'Xem ở Cloudflare Dashboard → R2 Object Storage → góc phải (Account ID).',
     validate: (v) => (/^[A-Za-z0-9]{16,64}$/.test(v) ? null : 'Account ID không hợp lệ'),
   },
   {
@@ -98,6 +100,7 @@ export const PLATFORM_SETTING_DEFS: SettingDefinition[] = [
     group: 'storage',
     label: 'R2 Access Key ID',
     secret: true,
+    help: 'Tạo ở R2 → Manage R2 API Tokens → Create API Token (chọn quyền Object Read & Write cho bucket).',
     validate: maxLen(128),
   },
   {
@@ -105,6 +108,7 @@ export const PLATFORM_SETTING_DEFS: SettingDefinition[] = [
     group: 'storage',
     label: 'R2 Secret Access Key',
     secret: true,
+    help: 'Khóa bí mật hiển thị 1 lần ngay sau khi tạo R2 API Token (được mã hóa AES-256-GCM trong database).',
     validate: maxLen(256),
   },
   {
@@ -113,16 +117,17 @@ export const PLATFORM_SETTING_DEFS: SettingDefinition[] = [
     label: 'Tên bucket',
     secret: false,
     placeholder: 'damcuoionline-assets',
+    help: 'Tên bucket tạo trong Cloudflare R2 (gói miễn phí được 10 GB lưu trữ & 0đ phí băng thông tải ảnh).',
     validate: (v) =>
       /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(v) ? null : 'Chỉ gồm chữ thường, số và dấu gạch ngang',
   },
   {
     key: 'R2_PUBLIC_CDN_URL',
     group: 'storage',
-    label: 'Địa chỉ CDN công khai',
+    label: 'Địa chỉ CDN công khai (Bắt buộc để bật R2)',
     secret: false,
-    placeholder: 'https://cdn.ten-mien.vn',
-    help: 'Để trống để dùng địa chỉ mặc định *.r2.dev của bucket.',
+    placeholder: 'https://pub-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.r2.dev',
+    help: 'Bắt buộc: vào Bucket → Settings → Public access → bật Public Development URL (https://pub-....r2.dev) hoặc gắn Custom Domain (https://cdn.ten-mien.vn).',
     validate: (v) => {
       try {
         return new URL(v).protocol === 'https:' ? null : 'Phải là địa chỉ https://';
