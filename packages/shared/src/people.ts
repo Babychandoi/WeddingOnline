@@ -99,6 +99,8 @@ type CoupleRole = 'BRIDE' | 'GROOM';
 
 export interface WeddingWardrobePerson extends PersonInfo {
   baseId: string;
+  /** Optional alternate Rocketbox head+hair rig grafted onto baseId's identical 80-bone skeleton */
+  headId?: string;
   reference: string;
   fabric: string;
   accent: string;
@@ -116,7 +118,7 @@ interface WeddingWardrobePreset {
   groom: WeddingWardrobePerson;
 }
 
-type Garment = Pick<WeddingWardrobePerson, 'baseId' | 'fabric' | 'accent' | 'cut' | 'finish' | 'veil'>;
+type Garment = Pick<WeddingWardrobePerson, 'baseId' | 'headId' | 'fabric' | 'accent' | 'cut' | 'finish' | 'veil'>;
 
 function weddingLook(id: string, label: string, description: string, bride: Garment, groom: Garment): WeddingWardrobePreset {
   return {
@@ -132,32 +134,32 @@ export const WEDDING_WARDROBE = [
     { baseId: 'female_adult_11', cut: 'ao-dai', finish: 'silk', fabric: '#a71827', accent: '#dfa94f' },
     { baseId: 'business_male_02', cut: 'ao-dai', finish: 'silk', fabric: '#1f324d', accent: '#5c7496' }),
   weddingLook('02', 'Lễ gia tiên ngọc trai', 'Áo dài ngọc trai · Áo dài gấm nâu đồng',
-    { baseId: 'female_adult_11', cut: 'ao-dai', finish: 'beaded', fabric: '#f6eee2', accent: '#e4cdb1' },
+    { baseId: 'female_adult_07', cut: 'ao-dai', finish: 'beaded', fabric: '#f6eee2', accent: '#e4cdb1' },
     { baseId: 'business_male_02', cut: 'ao-dai', finish: 'silk', fabric: '#7d5238', accent: '#aa7c58' }),
   weddingLook('03', 'Vương miện ngà', 'Váy bồng trễ vai · Tuxedo đen',
-    { baseId: 'female_adult_03', cut: 'ball', finish: 'silk', fabric: '#fcf4e8', accent: '#eadbc8', veil: true },
-    { baseId: 'business_male_02', cut: 'suit', finish: 'silk', fabric: '#1f2026', accent: '#1d1c21' }),
+    { baseId: 'female_party_01', headId: 'female_adult_08', cut: 'ball', finish: 'silk', fabric: '#fcf4e8', accent: '#eadbc8', veil: true },
+    { baseId: 'business_male_02', cut: 'suit', finish: 'silk', fabric: '#14151a', accent: '#121216' }),
   weddingLook('04', 'Ren cổ điển', 'Váy ren chữ A · Vest xanh ô liu',
-    { baseId: 'female_adult_11', cut: 'line', finish: 'lace', fabric: '#f7eee3', accent: '#dfc7ae' },
-    { baseId: 'business_male_02', cut: 'suit', finish: 'linen', fabric: '#4f5540', accent: '#dfd0b4' }),
+    { baseId: 'female_party_01', headId: 'female_adult_08', cut: 'line', finish: 'lace', fabric: '#f7eee3', accent: '#dfc7ae' },
+    { baseId: 'business_male_02', cut: 'suit', finish: 'linen', fabric: '#424934', accent: '#dfd0b4' }),
   weddingLook('05', 'Satin tối giản', 'Váy satin dáng suông · Vest xanh navy',
-    { baseId: 'female_adult_03', cut: 'column', finish: 'silk', fabric: '#eadac4', accent: '#f6ead9' },
-    { baseId: 'business_male_02', cut: 'suit', finish: 'silk', fabric: '#24354e', accent: '#dce6f2' }),
+    { baseId: 'female_party_01', headId: 'female_adult_07', cut: 'column', finish: 'silk', fabric: '#eadac4', accent: '#f6ead9' },
+    { baseId: 'business_male_02', cut: 'suit', finish: 'silk', fabric: '#1e2c44', accent: '#dce6f2' }),
   weddingLook('06', 'Tiệc vườn hoa nhí', 'Váy voan thêu hoa · Vest xanh sage',
-    { baseId: 'female_adult_03', cut: 'line', finish: 'tulle', fabric: '#f3e3df', accent: '#c06b7f' },
-    { baseId: 'business_male_02', cut: 'suit', finish: 'linen', fabric: '#8b9982', accent: '#f3ece0' }),
+    { baseId: 'female_party_01', headId: 'female_adult_08', cut: 'line', finish: 'tulle', fabric: '#f3e3df', accent: '#c06b7f' },
+    { baseId: 'business_male_02', cut: 'suit', finish: 'linen', fabric: '#8a9881', accent: '#f3ece0' }),
   weddingLook('07', 'Cưới biển mùa hè', 'Váy chiffon nhẹ · Vest linen màu cát',
-    { baseId: 'female_adult_03', cut: 'line', finish: 'tulle', fabric: '#fcf8ec', accent: '#e9dcc3' },
-    { baseId: 'business_male_02', cut: 'suit', finish: 'linen', fabric: '#cab799', accent: '#f5efe4' }),
+    { baseId: 'female_party_01', headId: 'female_adult_05', cut: 'line', finish: 'tulle', fabric: '#fcf8ec', accent: '#e9dcc3' },
+    { baseId: 'business_male_02', cut: 'suit', finish: 'linen', fabric: '#c9b79c', accent: '#f5efe4' }),
   weddingLook('08', 'Dạ tiệc champagne', 'Váy đuôi cá đính hạt · Tuxedo trắng',
-    { baseId: 'female_adult_03', cut: 'mermaid', finish: 'beaded', fabric: '#cfa97a', accent: '#eed6aa' },
-    { baseId: 'business_male_02', cut: 'suit', finish: 'silk', fabric: '#f3eee3', accent: '#1d1c21' }),
+    { baseId: 'female_party_01', headId: 'female_adult_07', cut: 'mermaid', finish: 'beaded', fabric: '#cfa97a', accent: '#eed6aa' },
+    { baseId: 'business_male_02', cut: 'suit', finish: 'silk', fabric: '#f4efe4', accent: '#15151a' }),
   weddingLook('09', 'Lụa hồng ngày cưới', 'Áo dài hồng sen · Áo dài xanh lá đậm',
-    { baseId: 'female_adult_11', cut: 'ao-dai', finish: 'silk', fabric: '#d8919e', accent: '#f5c6cf' },
+    { baseId: 'female_adult_08', cut: 'ao-dai', finish: 'silk', fabric: '#d8919e', accent: '#f5c6cf' },
     { baseId: 'business_male_02', cut: 'ao-dai', finish: 'silk', fabric: '#1e4d3b', accent: '#4d7c65' }),
   weddingLook('10', 'Tiệc cưới sang trọng', 'Váy vai lệch · Tuxedo nhung đỏ burgundy',
-    { baseId: 'female_adult_03', cut: 'column', finish: 'silk', fabric: '#f8f1e6', accent: '#dfc9b5' },
-    { baseId: 'business_male_02', cut: 'suit', finish: 'velvet', fabric: '#6a2439', accent: '#1e1920' }),
+    { baseId: 'female_party_01', headId: 'female_adult_07', cut: 'column', finish: 'silk', fabric: '#f8f1e6', accent: '#dfc9b5' },
+    { baseId: 'business_male_02', cut: 'suit', finish: 'velvet', fabric: '#4d1424', accent: '#15151a' }),
 ] as const;
 
 const weddingPeople = new Map<string, WeddingWardrobePerson>(
@@ -190,8 +192,11 @@ export function couplePersonId(role: CoupleRole, chosen: unknown): string {
 export const HEAD_UV_ANCHORS: Record<string, readonly [[number, number], [number, number], [number, number]]> = {
   female_adult_02: [[109.8, 72.2], [145.5, 72.2], [128.0, 101.0]],
   female_adult_03: [[110.5, 72.3], [145.4, 72.2], [127.8, 103.2]],
-  female_adult_05: [[108.9, 71.9], [145.9, 71.9], [128.0, 103.0]],
+  female_adult_05: [[109.1, 71.2], [145.8, 71.2], [127.6, 102.7]],
+  female_adult_07: [[109.5, 71.8], [145.5, 71.8], [128.3, 103.1]],
+  female_adult_08: [[110.9, 70.1], [144.3, 70.1], [128.6, 103.3]],
   female_adult_11: [[110.5, 72.2], [145.4, 72.2], [127.8, 103.2]],
+  female_party_01: [[110.2, 71.8], [145.6, 72.0], [128.0, 103.0]],
   female_party_02: [[110.4, 71.6], [145.1, 71.4], [128.0, 104.0]],
   business_male_01: [[110.5, 71.5], [144.9, 71.9], [128.0, 102.0]],
   business_male_02: [[110.0, 72.3], [145.5, 72.3], [127.8, 103.2]],

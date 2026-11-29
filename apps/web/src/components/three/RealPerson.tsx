@@ -18,7 +18,7 @@ import { detailNormal, detailRoughness } from './pbr';
 import { wineFill, wineGlass } from './realGeometry';
 import { glass, liquid } from './realMaterials';
 import { MobileVenuePreviewContext, preparePreviewShaders } from './mobilePreviewShaders';
-import { WeddingGarments, usesWeddingBowTie } from './WeddingGarments';
+import { WeddingGarments } from './WeddingGarments';
 import { weddingPhotoRigEnabled, weddingPhotoRigUrl } from './weddingPhotoRig';
 import { composeCustomHeadTexture } from '@/lib/faceAtlasBaker';
 
@@ -62,7 +62,7 @@ function admit(id: string, priority: boolean): boolean {
 
 const paletteLoader = new THREE.TextureLoader();
 const paletteCache = new Map<string, Promise<THREE.Texture>>();
-const WEDDING_TEXTURE_VERSION = 'flow-12';
+const WEDDING_TEXTURE_VERSION = 'studio-5';
 
 function loadPalette(url: string) {
   let texture = paletteCache.get(url);
@@ -85,6 +85,7 @@ function loadPalette(url: string) {
 interface PersonRig {
   id: string;
   scene: THREE.Group;
+  headScene?: THREE.Group | null;
   clips: THREE.AnimationClip[];
   skin: THREE.Texture | null;
   cloth: THREE.Texture | null;
@@ -102,7 +103,7 @@ function fitBodyUnderDress(
   const uv = geometry.getAttribute('uv');
   const skinIndex = geometry.getAttribute('skinIndex');
   if (!position?.normalized || !geometry.index) return geometry;
-  const cacheKey = `${look.baseId}:${look.cut}:${look.cut === 'suit' && look.reference !== '04' ? 'notie' : 'tie'}`;
+  const cacheKey = `${look.baseId}:${look.cut}:${look.reference}`;
   let cache = fittedBodies.get(cacheKey);
   if (!cache) {
     cache = new WeakMap();
@@ -110,6 +111,15 @@ function fitBodyUnderDress(
   }
   const cached = cache.get(geometry);
   if (cached) return cached;
+
+  // Hide tiny standalone collar-rib trim primitives ONLY on female_adult_11 (NEVER on female_party_01 where pi=2,4,6 bridge collarbone skin!)
+  if (look.baseId === 'female_adult_11' && position.count <= 30) {
+    const empty = new THREE.BufferGeometry();
+    for (const name of Object.keys(geometry.attributes)) empty.setAttribute(name, geometry.getAttribute(name));
+    empty.setIndex([]);
+    cache.set(geometry, empty);
+    return empty;
+  }
 
   const boneName = (vertex: number): string => {
     if (!skeleton || !skinIndex) return '';
@@ -131,8 +141,6 @@ function fitBodyUnderDress(
     const bone = boneName(vertex);
     const x = position.getX(vertex);
     const height = position.getZ(vertex);
-    const u = uv ? uv.getX(vertex) : 0;
-    const v = uv ? uv.getY(vertex) : 0;
 
     // Groom suit without traditional necktie (03, 05, 06, 07, 08, 10): physical tie triangles removed by isRemovedTieVertex.
     if (look.baseId === 'business_male_02' && look.cut === 'suit') {
@@ -145,17 +153,19 @@ function fitBodyUnderDress(
       return true;
     }
 
-    // Bride long-sleeve (female_adult_11 for 01, 02, 04, 09): hide knit sweater & sleeves (replaced by welded photo-baked silk/lace sleeves); keep head, neck & hands.
-    if (look.baseId === 'female_adult_11') {
+    // Bride Ao Dai (01 f11, 02 f07, 09 f08): hide clothed torso, sleeves & legs (replaced by welded photo-baked silk raglan sleeves & trousers); keep head, neck & hands.
+    if (look.body === 'f' && look.cut === 'ao-dai') {
       if (/Head|Neck|Hand|Finger/.test(bone)) return false;
       if (bone === 'Bip01_Spine2' && height > 0.62 && Math.abs(x) < 0.085) return false;
       return true;
     }
 
-    // Bride bare-shoulder (female_adult_03 for 03, 05, 06, 07, 08, 10): keep upper chest/clavicle/shoulder/arm/hand skin; hide lower bust & skirt inside gown.
-    if (look.baseId === 'female_adult_03') {
+    // Bride bare-shoulder gowns on female_party_01 (03, 04, 05, 06, 07, 08, 10):
+    // Keep REAL studio anatomical bare shoulders, arms, wrists, hands & upper collarbone above dress neckline; hide camisole bust, denim shorts & boots.
+    if (look.baseId === 'female_party_01' || look.baseId === 'female_adult_03') {
       if (/Clavicle|Arm|Forearm|Hand|Finger|Head|Neck/.test(bone)) return false;
-      if (bone === 'Bip01_Spine2' && height >= 0.538) return false;
+      const minSpine2H = look.reference === '06' ? 0.525 : look.reference === '04' ? 0.562 : 0.542;
+      if (bone === 'Bip01_Spine2' && height >= minSpine2H) return false;
       return true;
     }
 
@@ -204,9 +214,117 @@ function fitHead(geometry: THREE.BufferGeometry, look: WeddingWardrobePerson) {
     values[i * 3 + 1] = position.getY(i);
     values[i * 3 + 2] = z;
   }
+  // Preserve original Rocketbox artist vertex normals (NEVER call computeVertexNormals on un-welded eye/nostril seams!)
   const fitted = geometry.clone();
   fitted.setAttribute('position', new THREE.BufferAttribute(values, 3));
   return fitted;
+}
+
+/** Grafts real studio-modeled Rocketbox head + hair meshes from `headScene` onto `bodyScene`'s identical 80-bone skeleton. */
+function graftRocketboxHead(bodyScene: THREE.Group, headScene: THREE.Group): THREE.Skeleton[] {
+  const createdSkeletons: THREE.Skeleton[] = [];
+  const bodyBones = new Map<string, THREE.Bone>();
+  let meshParent: THREE.Object3D | null = null;
+  let fallbackHeadBone: THREE.Bone | null = null;
+  const toRemove: THREE.Object3D[] = [];
+
+  bodyScene.traverse((node) => {
+    if ((node as THREE.Bone).isBone) {
+      const bone = node as THREE.Bone;
+      bodyBones.set(bone.name, bone);
+      if (bone.name === 'Bip01_Head') fallbackHeadBone = bone;
+    }
+    const sm = node as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh && !Array.isArray(sm.material)) {
+      if (sm.material.name.endsWith('_body') && !meshParent) {
+        meshParent = sm.parent;
+      } else if (/(_head|_opacity)$/.test(sm.material.name)) {
+        toRemove.push(sm);
+      }
+    }
+  });
+  if (!meshParent || !fallbackHeadBone) return createdSkeletons;
+
+  // For female_party_01 bare-shoulder base: preserve ONLY its real bare collarbone/trapezius bridge triangles
+  // (Bip01_Spine2/Neck/Clavicle, z < 0.72, neck UV v in 0.18..0.49) and remove its original blonde head/hair!
+  const preservedCollarMeshes: THREE.SkinnedMesh[] = [];
+  for (const old of toRemove) {
+    const sm = old as THREE.SkinnedMesh;
+    const isOldHead = sm.isSkinnedMesh && !Array.isArray(sm.material) && sm.material.name.endsWith('_head');
+    if (isOldHead && sm.geometry.index) {
+      const pos = sm.geometry.getAttribute('position');
+      const uv = sm.geometry.getAttribute('uv');
+      const si = sm.geometry.getAttribute('skinIndex');
+      const skel = sm.skeleton;
+      if (pos?.normalized && uv && si && skel) {
+        const isCollarVert = (vIdx: number): boolean => {
+          const bn = skel.bones[si.getX(vIdx)]?.name ?? '';
+          if (bn !== 'Bip01_Spine2' && bn !== 'Bip01_Neck' && bn !== 'Bip01_L_Clavicle' && bn !== 'Bip01_R_Clavicle') {
+            return false;
+          }
+          const z = pos.getZ(vIdx);
+          const v = uv.getY(vIdx);
+          return z >= 0.54 && z <= 0.725 && v >= 0.18 && v <= 0.49;
+        };
+        const kept: number[] = [];
+        const idx = sm.geometry.index;
+        for (let i = 0; i < idx.count; i += 3) {
+          const a = idx.getX(i);
+          const b = idx.getX(i + 1);
+          const c = idx.getX(i + 2);
+          if (isCollarVert(a) && isCollarVert(b) && isCollarVert(c)) {
+            kept.push(a, b, c);
+          }
+        }
+        if (kept.length > 0) {
+          const bridgeGeo = new THREE.BufferGeometry();
+          for (const attr of Object.keys(sm.geometry.attributes)) {
+            bridgeGeo.setAttribute(attr, sm.geometry.getAttribute(attr));
+          }
+          bridgeGeo.setIndex(kept);
+          sm.geometry = bridgeGeo;
+          preservedCollarMeshes.push(sm);
+          continue;
+        }
+      }
+    }
+    old.removeFromParent();
+  }
+
+  const headClone = cloneSkinned(headScene) as THREE.Group;
+  const headMeshes: THREE.SkinnedMesh[] = [];
+  let graftedHeadMaterial: THREE.Material | null = null;
+  headClone.traverse((node) => {
+    const sm = node as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh && !Array.isArray(sm.material) && /(_head|_opacity)$/.test(sm.material.name)) {
+      headMeshes.push(sm);
+      if (sm.material.name.endsWith('_head') && !graftedHeadMaterial) {
+        graftedHeadMaterial = sm.material;
+      }
+    }
+  });
+
+  // Share the grafted head's skin material on the preserved collarbone bridge so neck & collarbone match 100% seamlessly!
+  if (graftedHeadMaterial) {
+    for (const cm of preservedCollarMeshes) {
+      cm.material = graftedHeadMaterial;
+    }
+  }
+
+  const targetParent = meshParent as THREE.Object3D;
+  const fallbackBone = fallbackHeadBone as THREE.Bone;
+  for (const sm of headMeshes) {
+    const srcSkel = sm.skeleton;
+    const mappedBones = srcSkel.bones.map((b) => bodyBones.get(b.name) ?? fallbackBone);
+    const inverses = srcSkel.boneInverses.map((inv) => inv.clone());
+    const graftedSkel = new THREE.Skeleton(mappedBones, inverses);
+    createdSkeletons.push(graftedSkel);
+    const bindMat = sm.bindMatrix.clone();
+    sm.removeFromParent();
+    targetParent.add(sm);
+    sm.bind(graftedSkel, bindMat);
+  }
+  return createdSkeletons;
 }
 
 function useRig(id: string, body: 'f' | 'm', priority: boolean) {
@@ -217,14 +335,24 @@ function useRig(id: string, body: 'f' | 'm', priority: boolean) {
     setFailedId(null);
     const look = weddingWardrobePerson(id);
     const baseId = look?.baseId ?? id;
+    const headId = look?.headId && look.headId !== baseId ? look.headId : null;
     if (!admit(baseId, priority)) return;
+    if (headId) admit(headId, priority);
     const palette = look ? `/assets/wedding-couple/${look.reference}-${look.body === 'f' ? 'bride' : 'groom'}` : null;
     const loadOriginal = () => Promise.all([
       loadGltfCached(personUrl(baseId)),
+      headId ? loadGltfCached(personUrl(headId)) : null,
       loadGltfCached(`${PEOPLE_BASE}/anim_${body}.glb`),
       palette ? loadPalette(`${palette}-face.webp?v=${WEDDING_TEXTURE_VERSION}`) : null,
       palette ? loadPalette(`${palette}-cloth.webp?v=${WEDDING_TEXTURE_VERSION}`) : null,
-    ]).then(([person, anim, skin, cloth]) => ({ id, scene: person.scene, clips: anim.animations, skin, cloth }));
+    ]).then(([person, headGltf, anim, skin, cloth]) => ({
+      id,
+      scene: person.scene,
+      headScene: headGltf?.scene ?? null,
+      clips: anim.animations,
+      skin,
+      cloth,
+    }));
     const portrait = look && weddingPhotoRigEnabled ? acquirePortrait(weddingPhotoRigUrl(look.reference, body)) : null;
     const pending = portrait
       ? portrait.pending.then(({ scene, animations }) => {
@@ -287,7 +415,7 @@ export function RealPerson({
   const [preparedObject, setPreparedObject] = useState<THREE.Group | null>(null);
   const avatarGroup = useRef<THREE.Group>(null);
 
-  const { object, mixer, actions, lifeBones, headBindings, ownedMaterials, ownedGeometries } = useMemo(() => {
+  const { object, mixer, actions, lifeBones, headBindings, ownedMaterials, ownedGeometries, ownedSkeletons } = useMemo(() => {
     const materials = new Set<THREE.Material>();
     const geometries = new Set<THREE.BufferGeometry>();
     const heads: Array<{
@@ -304,9 +432,11 @@ export function RealPerson({
         headBindings: heads,
         ownedMaterials: materials,
         ownedGeometries: geometries,
+        ownedSkeletons: [] as THREE.Skeleton[],
       };
     }
     const obj = cloneSkinned(rig.scene) as THREE.Group;
+    const graftedSkeletons = rig.headScene ? graftRocketboxHead(obj, rig.headScene) : [];
     const microNorm = detailNormal('micro');
     const fabricNorm = detailNormal('fabric');
     const fabricRough = detailRoughness('fabric');
@@ -357,58 +487,86 @@ export function RealPerson({
         const bodyAtlas = wardrobe && sm.name.endsWith('_body');
         const isHeadMat = sm.name.endsWith('_head');
         const faceAtlas = wardrobe && isHeadMat;
+        const bareSkinBody = Boolean(bodyAtlas && wardrobe.baseId === 'female_party_01');
         const map = (bodyAtlas ? rig.cloth : faceAtlas ? rig.skin : null) ?? sm.map;
         const baseImage = (sm.map?.image as CanvasImageSource | undefined) ?? null;
         const normalMap = bodyAtlas && wardrobe.cut === 'ao-dai' ? fabricNorm : sm.normalMap;
         const isEye = label.includes('eye') || label.includes('cornea') || label.includes('teeth');
         const isHair = label.includes('hair') || label.includes('brow') || label.includes('lash');
-        const isSkin = !bodyAtlas && (
+        const isOpacity = sm.name.endsWith('_opacity');
+        const isSkin = bareSkinBody || (!bodyAtlas && !isOpacity && (
           label.includes('skin') ||
           label.includes('head') ||
           label.includes('body') ||
           label.includes('face') ||
           label.includes('hand') ||
-          (!isEye && !isHair && !label.includes('cloth') && !label.includes('shirt') && !label.includes('pant') && !label.includes('dress') && !label.includes('shoe')));
+          (!isEye && !isHair && !label.includes('cloth') && !label.includes('shirt') && !label.includes('pant') && !label.includes('dress') && !label.includes('shoe'))));
 
         if (IS_HANDHELD) {
           const mobile = sm.clone();
           mobile.map = map;
-          mobile.normalMap = normalMap;
+          mobile.normalMap = bareSkinBody ? null : normalMap;
           if (bodyAtlas && wardrobe.cut === 'ao-dai') mobile.normalScale.set(0.15, 0.15);
-          mobile.envMapIntensity = isEye ? 1.35 : 0.95;
-          mobile.roughness = isEye ? 0.12 : isSkin ? 0.54 : 0.72;
+          mobile.envMapIntensity = isEye ? 1.35 : isSkin ? 0.60 : 0.68;
+          mobile.roughness = isEye ? 0.12 : isSkin ? 0.58 : 0.78;
           materials.add(mobile);
           upgraded.set(sm, mobile);
           if (isHeadMat) heads.push({ mat: mobile, defaultMap: map, baseImage });
           return mobile;
         }
 
+        const isVelvetSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'velvet');
+        const isLinenSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'linen');
+        const isTuxSuit = Boolean(bodyAtlas && wardrobe.cut === 'suit' && wardrobe.finish === 'silk');
+        // Soft deep jet-espresso matte shading on hair opacity cards (eliminates grey sheen strips on female_adult_08!)
+        const matColor = isOpacity && wardrobe?.body === 'f' && ['female_adult_07', 'female_adult_08', 'female_adult_05'].includes(wardrobe.headId ?? wardrobe.baseId)
+          ? new THREE.Color('#191412')
+          : sm.color;
+
         const phys = new THREE.MeshPhysicalMaterial({
           name: sm.name,
-          color: sm.color,
+          color: matColor,
           map,
-          normalMap: normalMap ?? (isSkin ? microNorm : isEye ? null : fabricNorm),
-          normalScale: faceAtlas
-            ? new THREE.Vector2(0.22, 0.22)
-            : normalMap === sm.normalMap && sm.normalMap
-              ? sm.normalScale
-              : new THREE.Vector2(isSkin ? 0.12 : 0.16, isSkin ? 0.12 : 0.16),
-          roughnessMap: sm.roughnessMap ?? (!isSkin && !isEye ? fabricRough : null),
-          roughness: isEye ? 0.08 : isHair ? 0.46 : isSkin ? 0.52 : 0.76,
-          metalness: isEye ? 0.02 : sm.metalness * 0.4,
+          normalMap: bareSkinBody ? microNorm : (normalMap ?? (isSkin ? microNorm : isEye || isOpacity ? null : fabricNorm)),
+          normalScale: bareSkinBody
+            ? new THREE.Vector2(0.05, 0.05)
+            : faceAtlas
+              ? new THREE.Vector2(0.12, 0.12)
+              : normalMap === sm.normalMap && sm.normalMap
+                ? sm.normalScale
+                : new THREE.Vector2(isSkin ? 0.10 : isLinenSuit ? 0.22 : 0.16, isSkin ? 0.10 : isLinenSuit ? 0.22 : 0.16),
+          roughnessMap: bareSkinBody || isOpacity ? null : (sm.roughnessMap ?? (!isSkin && !isEye ? fabricRough : null)),
+          roughness: isEye
+            ? 0.08
+            : isOpacity
+              ? 0.68
+              : isHair
+                ? 0.48
+                : isSkin
+                  ? 0.60
+                  : isVelvetSuit
+                    ? 0.90
+                    : isLinenSuit
+                      ? 0.92
+                      : isTuxSuit
+                        ? 0.68
+                        : 0.78,
+          metalness: isEye ? 0.02 : 0.0,
           alphaMap: sm.alphaMap,
           transparent: sm.transparent,
           opacity: sm.opacity,
-          alphaTest: sm.alphaTest,
+          alphaTest: isOpacity ? Math.max(0.16, sm.alphaTest) : sm.alphaTest,
           side: sm.side,
-          // Warm subcutaneous sheen for human skin; soft fabric sheen for garments
-          sheen: isEye ? 0 : isSkin ? 0.38 : isHair ? 0.25 : 0.55,
-          sheenColor: isSkin ? new THREE.Color('#ffcab8') : new THREE.Color('#fff9f2'),
-          sheenRoughness: isSkin ? 0.48 : 0.65,
-          // Natural sebaceous micro-gloss on skin, crisp wet corneal reflection on eyes
-          clearcoat: isEye ? 1.0 : isSkin ? 0.09 : isHair ? 0.15 : 0,
-          clearcoatRoughness: isEye ? 0.04 : 0.38,
-          envMapIntensity: isEye ? 1.55 : isSkin ? 0.95 : 0.88,
+          sheen: isEye || isOpacity ? 0 : isSkin ? 0.24 : isHair ? 0.22 : isVelvetSuit ? 0.28 : isLinenSuit ? 0.08 : 0.26,
+          sheenColor: isSkin
+            ? new THREE.Color('#ffcab8')
+            : isVelvetSuit
+              ? new THREE.Color('#3b1822')
+              : new THREE.Color('#fff9f2'),
+          sheenRoughness: isSkin ? 0.60 : isVelvetSuit ? 0.58 : 0.70,
+          clearcoat: isEye ? 1.0 : isHair && !isOpacity ? 0.10 : 0,
+          clearcoatRoughness: isEye ? 0.04 : 0.45,
+          envMapIntensity: isEye ? 1.40 : isOpacity ? 0.20 : isSkin ? 0.48 : isVelvetSuit ? 0.36 : isLinenSuit ? 0.36 : 0.46,
         });
         materials.add(phys);
         upgraded.set(sm, phys);
@@ -435,7 +593,7 @@ export function RealPerson({
     let primarySkel: THREE.Skeleton | null = null;
     obj.traverse((node) => {
       const sm = node as THREE.SkinnedMesh;
-      if (!primarySkel && sm.isSkinnedMesh && !Array.isArray(sm.material) && sm.material.name.endsWith('_body')) {
+      if (!primarySkel && sm.isSkinnedMesh && !Array.isArray(sm.material) && sm.material.name.endsWith('_body') && sm.geometry.getAttribute('position')?.count > 1000) {
         primarySkel = sm.skeleton;
       }
     });
@@ -456,7 +614,7 @@ export function RealPerson({
         ? obj.getObjectByName('Wedding_chest')
         : obj.getObjectByName('Bip01_Spine1') ?? obj.getObjectByName('Bip01_Spine'),
     };
-    return { object: obj, mixer: mx, actions: acts, lifeBones: bones, headBindings: heads, ownedMaterials: materials, ownedGeometries: geometries };
+    return { object: obj, mixer: mx, actions: acts, lifeBones: bones, headBindings: heads, ownedMaterials: materials, ownedGeometries: geometries, ownedSkeletons: graftedSkeletons };
   }, [rig, castShadow, portrait, wardrobe]);
 
   useEffect(() => {
@@ -474,10 +632,10 @@ export function RealPerson({
       return;
     }
     let alive = true;
-    const baseId = wardrobe?.baseId ?? id;
+    const headBaseId = wardrobe?.headId ?? wardrobe?.baseId ?? id;
     for (const b of headBindings) {
       if (!b.baseImage) continue;
-      composeCustomHeadTexture(b.baseImage, baseId, customFaceUrl)
+      composeCustomHeadTexture(b.baseImage, headBaseId, customFaceUrl)
         .then((tex) => {
           if (!alive) return;
           b.mat.map = tex;
@@ -496,10 +654,11 @@ export function RealPerson({
   useEffect(() => () => {
     ownedMaterials.forEach((material) => material.dispose());
     ownedGeometries.forEach((geometry) => geometry.dispose());
+    ownedSkeletons.forEach((skel) => skel.dispose());
     if (rig?.reconstructed) object?.traverse((node) => {
       if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
     });
-  }, [object, ownedGeometries, ownedMaterials, rig?.reconstructed]);
+  }, [object, ownedGeometries, ownedMaterials, ownedSkeletons, rig?.reconstructed]);
 
   const current = useRef<ClipName | null>(null);
   const phase = useRef(Math.random() * 10);
@@ -507,7 +666,7 @@ export function RealPerson({
   const clipSpeed = Number.isFinite(pace) && pace > 0 ? pace : WALK_CLIP_SPEED;
   const gazeAmount = rig?.reconstructed ? (portrait ? 0 : 0.35) : 1;
   const holdingGlass = anim === 'drink' || anim === 'cheers';
-  const hasWardrobe = !rig?.reconstructed && !!wardrobe && (wardrobe.cut !== 'suit' || usesWeddingBowTie(wardrobe));
+  const hasWardrobe = !rig?.reconstructed && !!wardrobe;
   const hasLegacyGown = !wardrobe && attire === 'gown';
   const hasAttachments = hasWardrobe || hasLegacyGown || holdingGlass;
   const prepareFullAvatar = prepareAttachments && hasAttachments;

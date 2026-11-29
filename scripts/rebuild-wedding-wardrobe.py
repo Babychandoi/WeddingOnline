@@ -1,8 +1,9 @@
-"""Rebuild all photorealistic face, cloth, garment, and sleeve atlases for Wedding Wardrobe 01..10.
+"""Rebuild all Phase 2 studio-grade face, cloth, garment, normal, roughness, and sheer-sleeve atlases for Wedding Wardrobe 01..10.
 
 Bakes real 1536x1536 photorealistic embroidery, jacquard brocade, Chantilly lace, beaded sequins,
-draped satin folds, and black tuxedo shawl lapels directly from the 20 reconstruction/*.glb meshes
-and 01..10.webp studio portraits onto our clean articulated SkinnedMesh garments & Rocketbox rigs.
+draped satin folds, 3D tangent-space normal maps from reconstruction/*.glb, per-pixel roughness maps,
+true RGBA sheer lace/tulle sleeves, open-collar groom shirts, olive 3-piece waistcoat, and seamless
+bare-shoulder female_adult_11 skin.
 Only requires: Pillow, NumPy, SciPy.
 """
 
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageColor
-from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, map_coordinates
+from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, map_coordinates, sobel
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / 'apps/web/public/assets'
@@ -26,88 +27,106 @@ MALE02_MESH_JSON = SCRATCH / 'male02_body_mesh.json'
 # Measured directly on 512px upright head textures, normalized to 256px reference:
 ANCHORS_256 = {
     'female_adult_11': [(110.5, 72.2), (145.4, 72.2), (127.9, 90.6), (127.8, 103.2)],
-    'female_adult_03': [(110.5, 72.3), (145.4, 72.2), (128.1, 90.7), (127.8, 103.2)],
+    'female_adult_08': [(110.9, 70.1), (144.3, 70.1), (127.7, 90.3), (128.6, 103.3)],
+    'female_adult_07': [(109.5, 71.8), (145.5, 71.8), (127.7, 90.2), (128.3, 103.1)],
+    'female_adult_05': [(109.1, 71.2), (145.8, 71.2), (127.1, 90.0), (127.6, 102.7)],
     'business_male_02': [(110.0, 72.3), (145.5, 72.3), (128.0, 90.3), (127.8, 103.2)],
 }
 
-# Per-look geometry & reconstruction alignment ranges (measured directly on reconstruction/*.glb):
+# Per-look geometry & real studio Rocketbox head+hair / bare-shoulder body pairing:
 BRIDE_SPECS = {
     '01': {
-        'baseId': 'female_adult_11', 'cut': 'ao-dai', 'fabric': '#a71827', 'accent': '#dfa94f',
+        'baseId': 'female_adult_11', 'headId': 'female_adult_11', 'cut': 'ao-dai', 'fabric': '#a71827', 'accent': '#dfa94f',
         'yTop': 1.428, 'yWaist': 1.12, 'yBot': 0.150, 'coreTop': 0.118, 'coreWaist': 0.106, 'coreBot': 0.158,
         'hasSleeve': True, 'sleeveX': (0.134, 0.186), 'sleeveY': (0.89, 1.35), 'rejectSkin': True,
+        'goldRoughness': True, 'normalStrength': 1.35, 'reliefGain': 1.15,
     },
     '02': {
-        'baseId': 'female_adult_11', 'cut': 'ao-dai', 'fabric': '#f6eee2', 'accent': '#e4cdb1',
+        'baseId': 'female_adult_07', 'headId': 'female_adult_07', 'cut': 'ao-dai', 'fabric': '#f6eee2', 'accent': '#e4cdb1',
         'yTop': 1.412, 'yWaist': 1.10, 'yBot': 0.120, 'coreTop': 0.112, 'coreWaist': 0.100, 'coreBot': 0.148,
         'hasSleeve': True, 'sleeveX': (0.122, 0.175), 'sleeveY': (0.88, 1.34), 'rejectSkin': True,
+        'normalStrength': 1.10, 'reliefGain': 0.90,
     },
     '03': {
-        'baseId': 'female_adult_03', 'cut': 'ball', 'fabric': '#fcf4e8', 'accent': '#eadbc8',
+        'baseId': 'female_party_01', 'headId': 'female_adult_08', 'cut': 'ball', 'fabric': '#fcf4e8', 'accent': '#eadbc8',
         'yTop': 1.255, 'yWaist': 1.08, 'yBot': 0.045, 'coreTop': 0.112, 'coreWaist': 0.098, 'coreBot': 0.300,
         'hasSleeve': False, 'rejectSkin': True, 'rejectAllSkin': True,
+        'normalStrength': 1.25, 'reliefGain': 0.70,
     },
     '04': {
-        'baseId': 'female_adult_11', 'cut': 'line', 'fabric': '#f7eee3', 'accent': '#dfc7ae', 'laceSleeve': True,
+        'baseId': 'female_party_01', 'headId': 'female_adult_08', 'cut': 'line', 'fabric': '#f7eee3', 'accent': '#dfc7ae', 'laceSleeve': True,
         'yTop': 1.312, 'yWaist': 1.10, 'yBot': 0.045, 'coreTop': 0.108, 'coreWaist': 0.098, 'coreBot': 0.225,
-        'hasSleeve': True, 'sleeveX': (0.122, 0.172), 'sleeveY': (0.90, 1.16), 'rejectSkin': True, 'rejectAllSkin': True, 'rejectSleeveDark': 165.0,
+        'hasSleeve': True, 'sheerLaceAlpha': True, 'sleeveX': (0.122, 0.172), 'sleeveY': (0.90, 1.16),
+        'rejectSkin': True, 'rejectAllSkin': True, 'rejectSleeveDark': 160.0,
+        'normalStrength': 1.30, 'reliefGain': 1.35,
     },
     '05': {
-        'baseId': 'female_adult_03', 'cut': 'column', 'fabric': '#eadac4', 'accent': '#f6ead9',
+        'baseId': 'female_party_01', 'headId': 'female_adult_07', 'cut': 'column', 'fabric': '#eadac4', 'accent': '#f6ead9',
         'yTop': 1.305, 'yWaist': 1.10, 'yBot': 0.050, 'coreTop': 0.106, 'coreWaist': 0.092, 'coreBot': 0.165,
         'hasSleeve': False, 'rejectSkin': True, 'rejectAllSkin': True,
+        'normalStrength': 1.20, 'reliefGain': 0.75,
     },
     '06': {
-        'baseId': 'female_adult_03', 'cut': 'line', 'fabric': '#f3e3df', 'accent': '#c06b7f',
+        'baseId': 'female_party_01', 'headId': 'female_adult_08', 'cut': 'line', 'fabric': '#f3e3df', 'accent': '#c06b7f',
         'yTop': 1.330, 'yWaist': 1.09, 'yBot': 0.045, 'coreTop': 0.112, 'coreWaist': 0.104, 'coreBot': 0.250,
-        'hasSleeve': True, 'flutterSleeve': True, 'sleeveX': (0.125, 0.220), 'sleeveY': (1.18, 1.36),
-        'rejectSkin': False, 'rejectBlushSkin': True, 'boostSat': 1.24,
+        'hasSleeve': True, 'flutterSleeve': True, 'sheerFlutterAlpha': True,
+        'sleeveX': (0.125, 0.220), 'sleeveY': (1.18, 1.36),
+        'rejectSkin': False, 'rejectBlushSkin': True, 'boostSat': 1.26,
+        'normalStrength': 1.25, 'reliefGain': 1.20,
     },
     '07': {
-        'baseId': 'female_adult_03', 'cut': 'line', 'fabric': '#fcf8ec', 'accent': '#e9dcc3',
+        'baseId': 'female_party_01', 'headId': 'female_adult_05', 'cut': 'line', 'fabric': '#fcf8ec', 'accent': '#e9dcc3',
         'yTop': 1.310, 'yWaist': 1.10, 'yBot': 0.060, 'coreTop': 0.108, 'coreWaist': 0.096, 'coreBot': 0.195,
         'hasSleeve': False, 'rejectSkin': True, 'rejectAllSkin': True,
+        'normalStrength': 1.15, 'reliefGain': 0.85,
     },
     '08': {
-        'baseId': 'female_adult_03', 'cut': 'mermaid', 'fabric': '#cfa97a', 'accent': '#eed6aa',
+        'baseId': 'female_party_01', 'headId': 'female_adult_07', 'cut': 'mermaid', 'fabric': '#cfa97a', 'accent': '#eed6aa',
         'yTop': 1.262, 'yWaist': 1.10, 'yBot': 0.050, 'coreTop': 0.100, 'coreWaist': 0.088, 'coreBot': 0.155,
         'hasSleeve': False, 'rejectSkin': False, 'rejectTopSkin': True,
+        'beadRoughness': True, 'normalStrength': 1.40, 'reliefGain': 1.45,
     },
     '09': {
-        'baseId': 'female_adult_11', 'cut': 'ao-dai', 'fabric': '#d8919e', 'accent': '#f5c6cf',
+        'baseId': 'female_adult_08', 'headId': 'female_adult_08', 'cut': 'ao-dai', 'fabric': '#d8919e', 'accent': '#f5c6cf',
         'yTop': 1.402, 'yWaist': 1.09, 'yBot': 0.150, 'coreTop': 0.114, 'coreWaist': 0.102, 'coreBot': 0.150,
-        'hasSleeve': True, 'sleeveX': (0.126, 0.180), 'sleeveY': (0.89, 1.22), 'rejectSkin': True, 'rejectHair': True, 'rejectSleeveDark': 150.0,
+        'hasSleeve': True, 'sleeveX': (0.126, 0.180), 'sleeveY': (0.89, 1.22),
+        'rejectSkin': True, 'rejectHair': True, 'rejectSleeveDark': 150.0,
+        'normalStrength': 1.15, 'reliefGain': 1.00,
     },
     '10': {
-        'baseId': 'female_adult_03', 'cut': 'column', 'fabric': '#f8f1e6', 'accent': '#dfc9b5',
+        'baseId': 'female_party_01', 'headId': 'female_adult_07', 'cut': 'column', 'fabric': '#f8f1e6', 'accent': '#dfc9b5',
         'yTop': 1.320, 'yWaist': 1.10, 'yBot': 0.050, 'coreTop': 0.106, 'coreWaist': 0.090, 'coreBot': 0.172,
         'hasSleeve': False, 'rejectSkin': True, 'rejectAllSkin': True,
+        'normalStrength': 1.20, 'reliefGain': 0.78,
     },
 }
 
 GROOM_SPECS = {
     '01': {
-        'baseId': 'business_male_02', 'cut': 'ao-dai', 'fabric': '#1f324d', 'trouser': '#efe6d4', 'shoe': '#1d1b1c',
+        'baseId': 'business_male_02', 'cut': 'ao-dai', 'fabric': '#1c2e48', 'trouser': '#efe6d4', 'shoe': '#181719',
         'shirt': '#f6f4f0', 'tie': None, 'yTop': 1.512, 'yWaist': 1.05, 'yBot': 0.460,
-        'coreTop': 0.155, 'coreWaist': 0.150, 'coreBot': 0.172, 'hasSleeve': True, 'sleeveX': (0.172, 0.232), 'sleeveY': (0.90, 1.43),
+        'coreTop': 0.155, 'coreWaist': 0.150, 'coreBot': 0.172, 'hasSleeve': True,
+        'sleeveX': (0.172, 0.232), 'sleeveY': (0.90, 1.43), 'normalStrength': 1.20, 'reliefGain': 1.05,
     },
     '02': {
         'baseId': 'business_male_02', 'cut': 'ao-dai', 'fabric': '#7d5238', 'trouser': '#efe6d4', 'shoe': '#3c2317',
         'shirt': '#f6f4f0', 'tie': None, 'yTop': 1.512, 'yWaist': 1.05, 'yBot': 0.460,
-        'coreTop': 0.146, 'coreWaist': 0.142, 'coreBot': 0.166, 'hasSleeve': True, 'sleeveX': (0.160, 0.218), 'sleeveY': (0.90, 1.43),
+        'coreTop': 0.146, 'coreWaist': 0.142, 'coreBot': 0.166, 'hasSleeve': True,
+        'sleeveX': (0.160, 0.218), 'sleeveY': (0.90, 1.43), 'normalStrength': 1.15, 'reliefGain': 1.00,
     },
-    '03': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#1c1d22', 'trouser': '#1b1c21', 'shoe': '#17171a', 'shirt': '#f7f5f1', 'tie': None},
-    '04': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#424934', 'trouser': '#424934', 'shoe': '#231e1c', 'shirt': '#f7f5f0', 'tie': '#dfd0b4'},
-    '05': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#1e2c44', 'trouser': '#1e2c44', 'shoe': '#1b1a1c', 'shirt': '#dce6f2', 'tie': None, 'pocketSquare': '#f7f5f1'},
-    '06': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#8a9881', 'trouser': '#8a9881', 'shoe': '#7c4c2b', 'shirt': '#f5efe4', 'tie': None},
-    '07': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#c9b79c', 'trouser': '#c9b79c', 'shoe': '#b5a184', 'shirt': '#f8f5ef', 'tie': None},
-    '08': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#f3eee3', 'trouser': '#1b1b20', 'shoe': '#19191d', 'shirt': '#faf8f4', 'tie': None},
+    '03': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#141519', 'trouser': '#131418', 'shoe': '#121215', 'shirt': '#f9f7f4', 'tie': None, 'deepBlack': True},
+    '04': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#424934', 'trouser': '#424934', 'shoe': '#211c1a', 'shirt': '#f7f5f0', 'tie': '#dfd0b4', 'waistcoat': '#3b422e'},
+    '05': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#1c2a42', 'trouser': '#1b2840', 'shoe': '#18181b', 'shirt': '#c4d9f0', 'tie': None, 'openCollar': True},
+    '06': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#8a9881', 'trouser': '#8a9881', 'shoe': '#8a522a', 'shirt': '#f7f3ea', 'tie': None, 'openCollar': True},
+    '07': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#cab89d', 'trouser': '#cab89d', 'shoe': '#b6a184', 'shirt': '#faf7f1', 'tie': None, 'openCollar': True},
+    '08': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#f5f0e5', 'trouser': '#16161b', 'shoe': '#141418', 'shirt': '#fcfaf6', 'tie': None},
     '09': {
-        'baseId': 'business_male_02', 'cut': 'ao-dai', 'fabric': '#1e4d3b', 'trouser': '#efe6d4', 'shoe': '#1e1d1e',
+        'baseId': 'business_male_02', 'cut': 'ao-dai', 'fabric': '#1c4a38', 'trouser': '#efe6d4', 'shoe': '#1a191b',
         'shirt': '#f6f4f0', 'tie': None, 'yTop': 1.512, 'yWaist': 1.05, 'yBot': 0.460,
-        'coreTop': 0.155, 'coreWaist': 0.150, 'coreBot': 0.172, 'hasSleeve': True, 'sleeveX': (0.172, 0.232), 'sleeveY': (0.90, 1.43),
+        'coreTop': 0.155, 'coreWaist': 0.150, 'coreBot': 0.172, 'hasSleeve': True,
+        'sleeveX': (0.172, 0.232), 'sleeveY': (0.90, 1.43), 'normalStrength': 1.25, 'reliefGain': 1.15,
     },
-    '10': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#4a1423', 'trouser': '#1b1b20', 'shoe': '#18181b', 'shirt': '#f8f6f2', 'tie': None},
+    '10': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#4b1323', 'trouser': '#16161b', 'shoe': '#141418', 'shirt': '#faf8f4', 'tie': None, 'velvetSuit': True},
 }
 
 
@@ -140,16 +159,16 @@ def load_recon_glb(path: Path):
 
     prim = doc['meshes'][0]['primitives'][0]
     pos = acc_np(prim['attributes']['POSITION']).astype(np.float32)
+    nrm = acc_np(prim['attributes']['NORMAL']).astype(np.float32) if 'NORMAL' in prim['attributes'] else None
     uv = acc_np(prim['attributes']['TEXCOORD_0']).astype(np.float32)
     idx = acc_np(prim['indices']).reshape(-1, 3)
     img_bv = doc['bufferViews'][doc['images'][0]['bufferView']]
     im = Image.open(io.BytesIO(data[bstart + img_bv.get('byteOffset', 0):bstart + img_bv.get('byteOffset', 0) + img_bv['byteLength']])).convert('RGB')
-    return pos, uv, idx, np.array(im, dtype=np.float32)
+    return pos, nrm, uv, idx, np.array(im, dtype=np.float32)
 
 
-def render_recon_ortho(pos: np.ndarray, uv: np.ndarray, idx: np.ndarray, tex: np.ndarray, back: bool = False, W: int = 360, H: int = 720):
-    """Orthographic software rasterizer in exact metric coordinates:
-    x in [-0.48, +0.48] -> [0, W-1]; y in [0.00, 1.84] -> [H-1, 0]."""
+def render_recon_ortho(pos: np.ndarray, nrm: np.ndarray | None, uv: np.ndarray, idx: np.ndarray, tex: np.ndarray, back: bool = False, W: int = 360, H: int = 720):
+    """Orthographic software rasterizer returning RGB, depth (zbuf), tangent-like surface normals, mask, and pixel/meter scale."""
     rx = -pos[:, 0] if back else pos[:, 0]
     ry = pos[:, 1]
     rz = -pos[:, 2] if back else pos[:, 2]
@@ -159,8 +178,19 @@ def render_recon_ortho(pos: np.ndarray, uv: np.ndarray, idx: np.ndarray, tex: np
 
     canvas = np.zeros((H, W, 3), dtype=np.float32)
     zbuf = np.full((H, W), -1e9, dtype=np.float32)
+    nbuf = np.zeros((H, W, 3), dtype=np.float32)
+    nbuf[:, :, 2] = 1.0
     mask = np.zeros((H, W), dtype=bool)
     th_h, th_w = tex.shape[:2]
+
+    if nrm is not None:
+        rnx = -nrm[:, 0] if back else nrm[:, 0]
+        rny = nrm[:, 1]
+        rnz = -nrm[:, 2] if back else nrm[:, 2]
+    else:
+        rnx = np.zeros(len(pos), dtype=np.float32)
+        rny = np.zeros(len(pos), dtype=np.float32)
+        rnz = np.ones(len(pos), dtype=np.float32)
 
     x0, y0, z0 = sx[idx[:, 0]], sy[idx[:, 0]], rz[idx[:, 0]]
     x1, y1, z1 = sx[idx[:, 1]], sy[idx[:, 1]], rz[idx[:, 1]]
@@ -194,8 +224,13 @@ def render_recon_ortho(pos: np.ndarray, uv: np.ndarray, idx: np.ndarray, tex: np
         u = np.clip((w0[hit] * uv[i0, 0] + w1[hit] * uv[i1, 0] + w2[hit] * uv[i2, 0]) * (th_w - 1), 0, th_w - 1).astype(np.int32)
         v = np.clip((w0[hit] * uv[i0, 1] + w1[hit] * uv[i1, 1] + w2[hit] * uv[i2, 1]) * (th_h - 1), 0, th_h - 1).astype(np.int32)
         canvas[miny:maxy + 1, minx:maxx + 1][hit] = tex[v, u]
+        nx_h = w0[hit] * rnx[i0] + w1[hit] * rnx[i1] + w2[hit] * rnx[i2]
+        ny_h = w0[hit] * rny[i0] + w1[hit] * rny[i1] + w2[hit] * rny[i2]
+        nz_h = np.maximum(0.15, w0[hit] * rnz[i0] + w1[hit] * rnz[i1] + w2[hit] * rnz[i2])
+        nlen = np.sqrt(nx_h * nx_h + ny_h * ny_h + nz_h * nz_h) + 1e-6
+        nbuf[miny:maxy + 1, minx:maxx + 1][hit] = np.stack([nx_h / nlen, ny_h / nlen, nz_h / nlen], axis=1)
 
-    return canvas, mask, scale
+    return canvas, zbuf, nbuf, mask, scale
 
 
 def smoothstep(lo: float, hi: float, x: np.ndarray) -> np.ndarray:
@@ -230,11 +265,85 @@ def sample_ortho_rgb(img: np.ndarray, valid: np.ndarray, x_m: np.ndarray, y_m: n
     return sampled, v_s
 
 
-def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tuple[Image.Image, Image.Image | None]:
-    """Bake 1024x1024 garment atlas (left 512=front, right 512=back) and optional 512x512 sleeve atlas."""
-    pos, uv, idx, tex = load_recon_glb(recon_path)
-    front_rgb, front_mask, scale = render_recon_ortho(pos, uv, idx, tex, back=False)
-    back_rgb, back_mask, _ = render_recon_ortho(pos, uv, idx, tex, back=True)
+def sample_ortho_scalar(field: np.ndarray, valid: np.ndarray, x_m: np.ndarray, y_m: np.ndarray, scale: float) -> tuple[np.ndarray, np.ndarray]:
+    H, W = field.shape[:2]
+    px = np.clip(x_m * scale + W * 0.5, 0.0, W - 1.0)
+    py = np.clip((H - 1.0) - y_m * scale, 0.0, H - 1.0)
+    sampled = map_coordinates(field, [py, px], order=1, mode='nearest')
+    v_s = map_coordinates(valid.astype(np.float32), [py, px], order=1, mode='nearest') > 0.65
+    return sampled, v_s
+
+
+def build_tangent_normal_tile(rgb_tile: np.ndarray, depth_tile: np.ndarray | None, normal_strength: float, relief_gain: float) -> np.ndarray:
+    """Combine high-pass 3D cloth fold depth from reconstruction/*.glb + fine fabric/embroidery micro-relief into an OpenGL tangent-space normal map."""
+    h, w = rgb_tile.shape[:2]
+    luma = (rgb_tile[:, :, 0] * 0.299 + rgb_tile[:, :, 1] * 0.587 + rgb_tile[:, :, 2] * 0.114) / 255.0
+    # High-pass relief extracts embroidery threads, Chantilly lace filigree, brocade weave, and crisp satin pleats
+    luma_med = gaussian_filter(luma, sigma=7.5)
+    luma_fine = gaussian_filter(luma, sigma=0.9) - luma_med
+    dx_tex = sobel(luma_fine, axis=1) * (1.85 * relief_gain)
+    dy_tex = sobel(luma_fine, axis=0) * (1.85 * relief_gain)
+
+    dx_geo = np.zeros((h, w), dtype=np.float32)
+    dy_geo = np.zeros((h, w), dtype=np.float32)
+    if depth_tile is not None:
+        # High-pass depth removes overall cylindrical curvature (already in our SkinnedMesh!) and keeps ONLY real 3D cloth folds & pleats!
+        z_smooth = gaussian_filter(depth_tile, sigma=2.2)
+        z_macro = gaussian_filter(depth_tile, sigma=18.0)
+        z_folds = np.clip(z_smooth - z_macro, -0.025, 0.025)
+        dx_geo = sobel(z_folds, axis=1) * (28.0 * normal_strength)
+        dy_geo = sobel(z_folds, axis=0) * (28.0 * normal_strength)
+
+    # Subtle vertical silk/pleat weave micro-grain so surfaces look woven, never plastic
+    yy, xx = np.mgrid[:h, :w].astype(np.float32)
+    weave_x = np.sin(xx * 1.15) * 0.035
+    weave_y = np.sin(yy * 1.15) * 0.025
+
+    nx = np.clip(-(dx_geo + dx_tex) + weave_x, -0.82, 0.82)
+    ny = np.clip((dy_geo + dy_tex) + weave_y, -0.82, 0.82)
+    nz = np.sqrt(np.maximum(0.08, 1.0 - nx * nx - ny * ny))
+
+    # Feather extreme side border (u < 16 or u > w-16) back to flat (0,0,1) so front/back seam has zero normal crease
+    edge = np.ones((1, w), dtype=np.float32)
+    ramp = np.linspace(0.0, 1.0, 18, dtype=np.float32)
+    edge[0, :18] = ramp
+    edge[0, -18:] = ramp[::-1]
+    nx *= edge
+    ny *= edge
+    nz = np.sqrt(np.maximum(0.08, 1.0 - nx * nx - ny * ny))
+
+    nrm_rgb = np.stack([(nx * 0.5 + 0.5) * 255.0, (ny * 0.5 + 0.5) * 255.0, (nz * 0.5 + 0.5) * 255.0], axis=2)
+    return np.clip(nrm_rgb, 0.0, 255.0)
+
+
+def build_roughness_atlas(garment_atlas: np.ndarray, spec: dict) -> Image.Image | None:
+    """Bake per-pixel roughness map for gold embroidery (01) and champagne beading (08)."""
+    if not spec.get('goldRoughness') and not spec.get('beadRoughness'):
+        return None
+    r = garment_atlas[:, :, 0]
+    g = garment_atlas[:, :, 1]
+    b = garment_atlas[:, :, 2]
+    luma = r * 0.299 + g * 0.587 + b * 0.114
+    if spec.get('goldRoughness'):
+        # 01 Bride: warm gold peony embroidery threads (high R+G, moderate B) get lustrous satin-gold roughness (0.34), crimson silk stays matte (0.84)
+        gold_score = smoothstep(88.0, 145.0, g) * smoothstep(22.0, 62.0, g - b) * smoothstep(135.0, 185.0, r)
+        gold_score = gaussian_filter(gold_score, sigma=1.2)
+        rough = 0.84 - gold_score * 0.50
+    else:
+        # 08 Bride: shimmering champagne-gold bead highlights get crisp micro-specular (0.32), matte tulle stays soft (0.80)
+        luma_hi = luma - gaussian_filter(luma, sigma=5.0)
+        bead_score = smoothstep(4.0, 22.0, luma_hi) * smoothstep(135.0, 195.0, luma)
+        bead_score = np.clip(gaussian_filter(bead_score, sigma=0.8) * 1.35, 0.0, 1.0)
+        rough = 0.80 - bead_score * 0.48
+    img = Image.fromarray(np.uint8(np.clip(rough * 255.0, 0.0, 255.0))).resize((512, 512), Image.Resampling.BILINEAR)
+    return img
+
+
+def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tuple[Image.Image, Image.Image, Image.Image | None, Image.Image | None]:
+    """Bake 1024x1024 garment albedo + 1024x1024 tangent-space normal map + optional roughness map + optional sleeve (RGB/RGBA)."""
+    pos, nrm, uv, idx, tex = load_recon_glb(recon_path)
+    front_rgb, front_z, _front_n, front_mask, scale = render_recon_ortho(pos, nrm, uv, idx, tex, back=False)
+    back_rgb, back_z, _back_n, back_mask, _ = render_recon_ortho(pos, nrm, uv, idx, tex, back=True)
 
     # Remove skin/hand pixels on front mask where appropriate so hands/arms never bake onto garment
     front_clean_mask = front_mask.copy()
@@ -246,7 +355,6 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
     if spec.get('rejectSkin', False):
         skin_f = is_skin_pixel(front_rgb)
         if spec.get('rejectAllSkin', False):
-            # White/ivory/blush gowns: reject ALL skin (chest cleavage + hands + arms)
             front_clean_mask = front_clean_mask & (~binary_dilation(skin_f, iterations=4))
         elif spec['fabric'] in ('#a71827', '#d8919e'):
             skin_f = skin_f & (((y_o > 0.66) & (y_o < 0.96) & (np.abs(x_o) > 0.088)) | (y_o > spec['yTop'] - 0.015))
@@ -255,7 +363,6 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
             skin_f = skin_f & ((np.abs(x_o) > 0.085) | (y_o > spec['yTop'] - 0.02))
             front_clean_mask = front_clean_mask & (~binary_dilation(skin_f, iterations=3))
     if spec.get('rejectBlushSkin', False):
-        # 06 Blush floral tulle: reject ONLY bare chest/neck skin above V-neck and outer bare arms — preserve ALL pink blossoms!
         r_f, g_f, b_f = front_rgb[:, :, 0], front_rgb[:, :, 1], front_rgb[:, :, 2]
         bare_skin = ((r_f - b_f) > 36.0) & ((r_f - g_f) > 14.0) & (
             ((y_o > 1.22) & (np.abs(x_o) < 0.085))
@@ -263,28 +370,24 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
         )
         front_clean_mask = front_clean_mask & (~binary_dilation(bare_skin, iterations=3))
     if spec.get('rejectTopSkin', False):
-        # 08 Champagne mermaid: reject warm peach skin above bust neckline & dark shadows along hips
         r_f, g_f, b_f = front_rgb[:, :, 0], front_rgb[:, :, 1], front_rgb[:, :, 2]
         l_f = r_f * 0.299 + g_f * 0.587 + b_f * 0.114
         top_skin = (y_o > 1.25) & ((r_f - g_f) > 15.0) & ((r_f - b_f) > 32.0)
         dark_gap = (l_f < 102.0)
         front_clean_mask = front_clean_mask & (~binary_dilation(top_skin | dark_gap, iterations=3))
     if spec.get('rejectHair', False):
-        # 09 Bride: remove dark shoulder hair locks resting over pink Ao Dai collarbone
         l_f = front_rgb[:, :, 0] * 0.299 + front_rgb[:, :, 1] * 0.587 + front_rgb[:, :, 2] * 0.114
         hair_f = (y_o > 1.18) & (l_f < 115.0)
         front_clean_mask = front_clean_mask & (~binary_dilation(hair_f, iterations=4))
 
-    # For Groom Ao Dai (01, 02, 09): reject hand skin pixels along tunic sides (y in 0.70..0.98) & neck skin
     if not is_bride and spec['cut'] == 'ao-dai':
         hand_f = is_skin_pixel(front_rgb) & (((y_o > 0.68) & (y_o < 0.98)) | (y_o > spec['yTop'] - 0.015))
         front_clean_mask = front_clean_mask & (~binary_dilation(hand_f, iterations=3))
 
-    # Build 1024x1024 garment atlas: left [0..512] = FRONT, right [512..1024] = BACK
     out_h, half_w = 1024, 512
     v_grid, u_grid = np.mgrid[:out_h, :half_w].astype(np.float32)
     v_norm = v_grid / (out_h - 1.0)
-    u_norm = u_grid / (half_w - 1.0)  # 0 (right side -PI/2) -> 0.5 (center 0) -> 1 (left side +PI/2)
+    u_norm = u_grid / (half_w - 1.0)
 
     y_top, y_waist, y_bot = spec['yTop'], spec['yWaist'], spec['yBot']
     if spec['cut'] == 'ao-dai':
@@ -294,7 +397,6 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
         ts = np.clip((v_norm - 0.32) / 0.68, 0.0, 1.0)
         y_sample = np.where(v_norm <= 0.32, y_top + (y_waist - y_top) * tb, y_waist + (y_bot - y_waist) * ts)
 
-    # Measure per-row cloth horizontal centroid inside [-0.24..0.24] so slightly shifted models (like 06) stay dead-centered
     row_cx = np.zeros(out_h, dtype=np.float32)
     for r in range(out_h):
         ym = float(np.clip(y_sample[r, 0], y_bot + 0.012, y_top - 0.008))
@@ -315,9 +417,11 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
     angle = (u_norm - 0.5) * np.pi
     sin_a = np.sin(angle)
     x_sample = row_cx[:, None] + sin_a * hw_base * 0.92
-
     y_clamped = np.clip(y_sample, y_bot + 0.012, y_top - 0.008)
+
     front_tile, front_valid = sample_ortho_rgb(front_rgb, front_clean_mask, x_sample, y_clamped, scale)
+    front_z_clean = fill_invalid_pixels(np.where(front_clean_mask, front_z, 0.0), front_clean_mask)
+    front_z_tile, _ = sample_ortho_scalar(front_z_clean, front_clean_mask, x_sample, y_clamped, scale)
 
     if spec['cut'] != 'ao-dai' and spec['fabric'] not in ('#cfa97a',):
         luma_f = front_tile[:, :, 0] * 0.299 + front_tile[:, :, 1] * 0.587 + front_tile[:, :, 2] * 0.114
@@ -325,15 +429,12 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
         front_valid = front_valid & (luma_f > min_l)
     front_tile = fill_invalid_pixels(front_tile, front_valid)
 
-    # Optional gentle blush/floral vibrancy boost (Look 06 blush floral tulle)
     if spec.get('boostSat'):
         sat = float(spec['boostSat'])
         lum_t = (front_tile[:, :, 0] * 0.299 + front_tile[:, :, 1] * 0.587 + front_tile[:, :, 2] * 0.114)[:, :, None]
         front_tile = np.clip(lum_t + (front_tile - lum_t) * sat, 0.0, 255.0)
-        # Warm blush tint on 06 so pastel rose hue matches 06.webp cleanly
         front_tile = np.clip(front_tile * np.array([1.02, 0.97, 0.96], dtype=np.float32)[None, None, :], 0.0, 255.0)
 
-    # Clean up subtle dark noise along the extreme side edges (u < 0.06 or u > 0.94)
     front_core = front_tile[:, 80:432, :]
     front_med = np.median(front_core.reshape(-1, 3), axis=0)
 
@@ -342,50 +443,56 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
     if spec.get('rejectSkin', False):
         back_clean_mask = back_clean_mask & (~binary_dilation(is_skin_pixel(back_rgb), iterations=3))
     back_tile, back_valid = sample_ortho_rgb(back_rgb, back_clean_mask, -x_sample, y_clamped, scale)
-    # Reject dark blotchy artifacts on reconstructed back compared to clean front fabric median
+    back_z_clean = fill_invalid_pixels(np.where(back_clean_mask, back_z, 0.0), back_clean_mask)
+    back_z_tile, _ = sample_ortho_scalar(back_z_clean, back_clean_mask, -x_sample, y_clamped, scale)
+
     back_luma = back_tile[:, :, 0] * 0.299 + back_tile[:, :, 1] * 0.587 + back_tile[:, :, 2] * 0.114
     f_med_luma = float(front_med[0] * 0.299 + front_med[1] * 0.587 + front_med[2] * 0.114)
     back_diff = np.linalg.norm(back_tile - front_med[None, None, :], axis=2)
     back_valid = back_valid & (back_luma > f_med_luma * 0.58) & (back_diff < max(62.0, f_med_luma * 0.42))
     if back_valid.mean() < 0.15:
-        # Fallback: smooth mirrored front fabric tone + soft vertical pleats
         back_tile = np.broadcast_to(front_med[None, None, :], front_tile.shape).copy()
+        back_z_tile = None
     else:
         back_tile = fill_invalid_pixels(back_tile, back_valid)
-        # Smooth residual reconstruction grain on back while preserving natural drape folds
         back_smooth = gaussian_filter(back_tile, sigma=(4.5, 4.5, 0))
         back_tile = back_tile * 0.45 + back_smooth * 0.55
-        # Harmonize overall back brightness to front fabric median so front/back side seam is invisible
         b_med = np.median(back_tile[:, 100:412, :].reshape(-1, 3), axis=0)
         back_tile = np.clip(back_tile + (front_med - b_med)[None, None, :] * 0.72, 0.0, 255.0)
 
     garment_atlas = np.concatenate([front_tile, back_tile], axis=1)
     garment_img = Image.fromarray(np.uint8(np.clip(garment_atlas, 0.0, 255.0)))
 
-    # Optional dedicated 512x512 SLEEVE atlas for Ao Dai (01,02,09 Bride & Groom), 04 Lace, and 06 Flutter
+    # Bake 1024x1024 real 3D tangent-space Normal Map (front + back) from reconstruction depth folds + texture relief!
+    n_str = float(spec.get('normalStrength', 1.15))
+    r_gain = float(spec.get('reliefGain', 0.95))
+    front_nrm = build_tangent_normal_tile(front_tile, front_z_tile, n_str, r_gain)
+    back_nrm = build_tangent_normal_tile(back_tile, back_z_tile, n_str * 0.85, r_gain * 0.75)
+    normal_atlas = np.concatenate([front_nrm, back_nrm], axis=1)
+    normal_img = Image.fromarray(np.uint8(np.clip(normal_atlas, 0.0, 255.0)))
+
+    rough_img = build_roughness_atlas(garment_atlas, spec)
+
+    # Optional dedicated 512x512 SLEEVE atlas (RGBA translucent lace/tulle for 04 & 06, opaque silk/brocade for Ao Dai!)
     sleeve_img = None
     if spec.get('hasSleeve'):
         s_size = 512
         sv, su = np.mgrid[:s_size, :s_size].astype(np.float32) / (s_size - 1.0)
         sy_lo, sy_hi = spec['sleeveY']
         sx_in, sx_out = spec['sleeveX']
-        sy_m = sy_hi + (sy_lo - sy_hi) * sv  # v=0 shoulder top -> v=1 wrist cuff
+        sy_m = sy_hi + (sy_lo - sy_hi) * sv
 
-        # Mirror circumference seamlessly: u=0..0.5 left-to-right across outer sleeve, 0.5..1.0 mirrored back
-        u_fold = 1.0 - np.abs(2.0 * su - 1.0)  # 0 inner -> 1 outer -> 0 inner
+        u_fold = 1.0 - np.abs(2.0 * su - 1.0)
         x_right = sx_in + (sx_out - sx_in) * (0.15 + 0.70 * u_fold)
         x_left = -x_right
 
-        # Sample right & left sleeves from front_rgb
         sl_mask = front_mask.copy()
         if not spec.get('laceSleeve'):
             sl_mask = sl_mask & (~binary_dilation(is_skin_pixel(front_rgb), iterations=2))
         s_r, v_r = sample_ortho_rgb(front_rgb, sl_mask, x_right, sy_m, scale)
         s_l, v_l = sample_ortho_rgb(front_rgb, sl_mask, x_left, sy_m, scale)
 
-        # Prefer valid pixels from right sleeve, blend with left where both valid (keep sharp embroidery on 01!)
         if spec['fabric'] == '#a71827' and is_bride:
-            # 01 Bride has crisp shoulder & wrist gold peonies on BOTH sleeves — pick sharper side cleanly
             sl_rgb = np.where(v_r[:, :, None], s_r, s_l)
             sl_valid = v_r | v_l
         else:
@@ -393,13 +500,11 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
             sl_rgb = np.where(both[:, :, None], 0.5 * (s_r + s_l), np.where(v_r[:, :, None], s_r, s_l))
             sl_valid = v_r | v_l
 
-        # Reject dark hair shadows or background pixels on light sleeves (02 ivory, 04 lace, 09 pink)
         sl_luma = sl_rgb[:, :, 0] * 0.299 + sl_rgb[:, :, 1] * 0.587 + sl_rgb[:, :, 2] * 0.114
         min_sl_luma = spec.get('rejectSleeveDark', max(12.0, f_med_luma * 0.42))
         sl_valid = sl_valid & (sl_luma > min_sl_luma)
         if spec.get('rejectHair') or spec.get('laceSleeve'):
-            # Also reject any dark brownish hair stray pixels (low saturation or high red-blue gap on dark strands)
-            sl_valid = sl_valid & (np.linalg.norm(sl_rgb - front_med[None, None, :], axis=2) < 65.0)
+            sl_valid = sl_valid & (np.linalg.norm(sl_rgb - front_med[None, None, :], axis=2) < 68.0)
         if sl_valid.any():
             sl_rgb = fill_invalid_pixels(sl_rgb, sl_valid)
             s_med = np.median(sl_rgb.reshape(-1, 3), axis=0)
@@ -407,9 +512,40 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
         else:
             sl_rgb = np.broadcast_to(front_med[None, None, :], (s_size, s_size, 3)).copy()
 
-        sleeve_img = Image.fromarray(np.uint8(np.clip(sl_rgb, 0.0, 255.0)))
+        if spec.get('sheerLaceAlpha'):
+            # True translucent Chantilly floral lace sleeve for Look 04: bright lace filigree is opaque ivory, sheer mesh gaps let warm arm skin breathe through!
+            l_s = sl_rgb[:, :, 0] * 0.299 + sl_rgb[:, :, 1] * 0.587 + sl_rgb[:, :, 2] * 0.114
+            l_hp = l_s - gaussian_filter(l_s, sigma=6.0)
+            # Combine real photo lace density + delicate botanical Chantilly mesh motif
+            p_u = su * np.pi * 16.0
+            p_v = sv * np.pi * 24.0
+            botanical = (
+                0.5
+                + 0.30 * np.cos(p_u) * np.cos(p_v)
+                + 0.20 * np.sin(p_u * 2.0 + p_v) * np.cos(p_v * 1.5 - p_u)
+            )
+            photo_motif = smoothstep(-5.0, 14.0, l_hp)
+            lace_density = np.clip(0.55 * photo_motif + 0.45 * botanical, 0.0, 1.0)
+            # Slightly denser lace at shoulder cap & scalloped wrist cuff
+            cuff_band = smoothstep(0.88, 0.96, sv) * (1.0 - smoothstep(0.97, 1.0, sv))
+            alpha = np.clip(0.28 + 0.62 * lace_density + 0.25 * cuff_band, 0.24, 0.92)
+            # Clean ivory lace color over transparent background
+            ivory_lace = np.clip(sl_rgb * 0.55 + np.array([249.0, 244.0, 236.0], dtype=np.float32)[None, None, :] * 0.45, 0.0, 255.0)
+            rgba = np.concatenate([ivory_lace, (alpha * 255.0)[:, :, None]], axis=2)
+            sleeve_img = Image.fromarray(np.uint8(np.clip(rgba, 0.0, 255.0)), mode='RGBA')
+        elif spec.get('sheerFlutterAlpha'):
+            # True translucent blush botanical tulle flutter sleeve for Look 06: airy sheer pink voile fading gracefully at hem!
+            r_s, g_s, b_s = sl_rgb[:, :, 0], sl_rgb[:, :, 1], sl_rgb[:, :, 2]
+            blossom = smoothstep(8.0, 32.0, (r_s - g_s) + (r_s - b_s) * 0.5)
+            hem_fade = 1.0 - smoothstep(0.76, 1.0, sv) * 0.65
+            alpha = np.clip((0.46 + 0.44 * blossom) * hem_fade, 0.16, 0.90)
+            blush_rgb = np.clip(sl_rgb * np.array([1.03, 0.96, 0.96], dtype=np.float32)[None, None, :], 0.0, 255.0)
+            rgba = np.concatenate([blush_rgb, (alpha * 255.0)[:, :, None]], axis=2)
+            sleeve_img = Image.fromarray(np.uint8(np.clip(rgba, 0.0, 255.0)), mode='RGBA')
+        else:
+            sleeve_img = Image.fromarray(np.uint8(np.clip(sl_rgb, 0.0, 255.0)))
 
-    return garment_img, sleeve_img
+    return garment_img, normal_img, rough_img, sleeve_img
 
 
 def solve_similarity_and_affine(dst_pts: np.ndarray, src_pts: np.ndarray):
@@ -420,22 +556,66 @@ def solve_similarity_and_affine(dst_pts: np.ndarray, src_pts: np.ndarray):
 
 
 def build_face_atlas(base_id: str, photo_rgb: np.ndarray, lm: dict) -> tuple[Image.Image, np.ndarray]:
-    """Bake aligned photorealistic portrait onto 1024x1024 base head texture preserving eyes & smile."""
+    """Bake aligned photorealistic Vietnamese portrait onto 1024x1024 base head texture with harmonized natural dark hair & skin."""
     size = 1024
     base_raw = load_glb_texture(base_id, 'head').resize((size, size), Image.Resampling.LANCZOS)
     base_up = np.array(base_raw.transpose(Image.Transpose.ROTATE_180), dtype=np.float32)
 
+    yy_c, xx_c = np.mgrid[:size, :size].astype(np.float32)
+    orig_l = base_up[:, :, 0] * 0.299 + base_up[:, :, 1] * 0.587 + base_up[:, :, 2] * 0.114
     if base_id == 'female_adult_11':
-        yy_c, _ = np.mgrid[:size, :size].astype(np.float32)
         yellow_earring = (
             (yy_c < size * 0.11)
             & (base_up[:, :, 0] > 95.0)
             & (base_up[:, :, 1] > 75.0)
             & ((base_up[:, :, 0] - base_up[:, :, 2]) > 35.0)
         )
-        hair_fill = np.array([24.0, 19.0, 17.0], dtype=np.float32)
+        hair_fill = np.array([22.0, 17.0, 15.0], dtype=np.float32)
         mask_ear = gaussian_filter(yellow_earring.astype(np.float32), sigma=3.0)
         base_up = base_up + (hair_fill[None, None, :] - base_up) * np.clip(mask_ear * 1.4, 0.0, 1.0)[:, :, None]
+        hair_zone = ((orig_l < 78.0) & (yy_c < size * 0.56)) | ((orig_l < 95.0) & (yy_c > size * 0.68) & (xx_c > size * 0.22))
+        hair_m = gaussian_filter(hair_zone.astype(np.float32), sigma=2.5)
+        base_up = base_up * (1.0 - 0.34 * hair_m[:, :, None]) + np.array([18.0, 14.0, 12.0], dtype=np.float32)[None, None, :] * (0.34 * hair_m[:, :, None])
+    elif base_id in ('female_adult_08', 'female_adult_07', 'female_adult_05'):
+        # 1) Darken brown/chestnut hair to rich silky Vietnamese dark espresso-black (#1a1513), strictly protecting neck/chest skin!
+        not_face = (yy_c > size * 0.72) | ((yy_c < size * 0.50) & ((xx_c < size * 0.28) | (xx_c > size * 0.72) | (yy_c < size * 0.18)))
+        not_eye_mouth = ~((yy_c > size * 0.75) & (xx_c > size * 0.65))
+        # Protect warm neck & upper chest skin triangle on female_adult_08 / 07 / 05 (eliminates black choker artifact on 03/04/06!)
+        r_b, g_b, b_b = base_up[:, :, 0], base_up[:, :, 1], base_up[:, :, 2]
+        is_neck_skin = (
+            (xx_c > size * 0.18)
+            & (xx_c < size * 0.82)
+            & (yy_c > size * 0.45)
+            & (yy_c < size * 0.86)
+            & ((r_b - b_b) > 16.0)
+            & (r_b > g_b + 5.0)
+            & (orig_l > 65.0)
+        )
+        hair_zone = not_face & not_eye_mouth & (~binary_dilation(is_neck_skin, iterations=6)) & (orig_l > 4.0) & (orig_l < 145.0) & ((r_b - b_b) < 52.0)
+        hair_m = gaussian_filter(hair_zone.astype(np.float32), sigma=2.5)
+        hair_tint = np.clip(base_up * np.array([0.36, 0.35, 0.38], dtype=np.float32)[None, None, :] + np.array([6.0, 5.0, 5.0], dtype=np.float32)[None, None, :], 12.0, 95.0)
+        base_up = base_up + (hair_tint - base_up) * np.clip(hair_m * 1.15, 0.0, 1.0)[:, :, None]
+
+        # 2) Tint Caucasian grey/green iris (bottom-right eye atlas in rotated base_up: xx 0.70..0.78, yy 0.88..0.96) to warm Vietnamese dark brown!
+        eye_box = (xx_c > size * 0.70) & (xx_c < size * 0.79) & (yy_c > size * 0.87) & (yy_c < size * 0.96)
+        r_e, g_e, b_e = base_up[:, :, 0], base_up[:, :, 1], base_up[:, :, 2]
+        # Iris ring is medium brightness (32..145) and low redness (unlike red sclera edges or pure white sclera)
+        iris = eye_box & (orig_l > 24.0) & (orig_l < 150.0) & ((r_e - b_e) < 28.0) & ((g_e - r_e) > -14.0)
+        iris_m = gaussian_filter(iris.astype(np.float32), sigma=1.5)
+        brown_iris = np.clip(orig_l[:, :, None] * np.array([0.52, 0.34, 0.22], dtype=np.float32)[None, None, :], 16.0, 88.0)
+        base_up = base_up + (brown_iris - base_up) * np.clip(iris_m * 1.25, 0.0, 1.0)[:, :, None]
+
+        # 3) On female_adult_07: erase tiny bright red dot earrings on earlobes
+        if base_id == 'female_adult_07':
+            red_dot = (yy_c > size * 0.32) & (yy_c < size * 0.52) & ((xx_c < size * 0.32) | (xx_c > size * 0.68)) & ((base_up[:, :, 0] - base_up[:, :, 1]) > 52.0)
+            if red_dot.any():
+                ear_m = np.clip(gaussian_filter(red_dot.astype(np.float32), sigma=3.0) * 2.2, 0.0, 1.0)
+                ear_fill = gaussian_filter(base_up, sigma=(10.0, 10.0, 0))
+                base_up = base_up + (ear_fill - base_up) * ear_m[:, :, None]
+    elif base_id == 'business_male_02':
+        hair_zone = (orig_l < 80.0) & (yy_c < size * 0.55)
+        hair_m = gaussian_filter(hair_zone.astype(np.float32), sigma=2.0)
+        base_up = base_up * (1.0 - 0.30 * hair_m[:, :, None]) + np.array([18.0, 15.0, 13.0], dtype=np.float32)[None, None, :] * (0.30 * hair_m[:, :, None])
 
     scale = size / 256.0
     left_dst = np.array(ANCHORS_256[base_id][0], dtype=np.float64) * scale
@@ -484,7 +664,7 @@ def build_face_atlas(base_id: str, photo_rgb: np.ndarray, lm: dict) -> tuple[Ima
     photo_skin = np.median(warped[skin_zone], axis=0)
     base_skin = np.median(base_up[skin_zone], axis=0)
 
-    target_skin = np.clip(photo_skin * 1.04, np.array([180.0, 134.0, 106.0]), np.array([240.0, 200.0, 174.0]))
+    target_skin = np.clip(photo_skin * 1.05, np.array([184.0, 138.0, 110.0]), np.array([242.0, 204.0, 178.0]))
     orig_luma = base_up[:, :, 0] * 0.299 + base_up[:, :, 1] * 0.587 + base_up[:, :, 2] * 0.114
     skin_mask = (
         smoothstep(68.0, 112.0, orig_luma)
@@ -492,7 +672,7 @@ def build_face_atlas(base_id: str, photo_rgb: np.ndarray, lm: dict) -> tuple[Ima
         * smoothstep(-6.0, 12.0, base_up[:, :, 1] - base_up[:, :, 2])
         * (1.0 - smoothstep(0.73 * size, 0.83 * size, yy))
     )
-    skin_shift = np.clip((target_skin - base_skin) * 0.68, -28.0, 28.0)
+    skin_shift = np.clip((target_skin - base_skin) * 0.72, -30.0, 30.0)
     harmonized_base = np.clip(base_up + skin_shift[None, None, :] * skin_mask[:, :, None], 0.0, 255.0)
     harmonized_skin = np.median(harmonized_base[skin_zone], axis=0)
 
@@ -504,12 +684,11 @@ def build_face_atlas(base_id: str, photo_rgb: np.ndarray, lm: dict) -> tuple[Ima
 
     cx = mid[0]
     cy = mid[1] + 0.032 * size
-    r2 = ((xx - cx) / (0.108 * size)) ** 2 + ((yy - cy) / (0.152 * size)) ** 2
+    r2 = ((xx - cx) / (0.112 * size)) ** 2 + ((yy - cy) / (0.156 * size)) ** 2
     tzone = 1.0 - smoothstep(0.32, 1.0, r2)
-    center_weight = 1.0 - smoothstep(0.12, 0.68, r2)
+    center_weight = 1.0 - smoothstep(0.12, 0.70, r2)
     matched = matched_freq + (matched_global - matched_freq) * center_weight[:, :, None]
 
-    # Preserve authentic smiling eyes, brows, nose & mouth from 01..10.webp while rejecting edge hair shadows
     warped_luma = warped[:, :, 0] * 0.40 + warped[:, :, 1] * 0.48 + warped[:, :, 2] * 0.12
     feature_zone = (
         (np.abs(xx - mid[0]) < 0.092 * size)
@@ -518,27 +697,54 @@ def build_face_atlas(base_id: str, photo_rgb: np.ndarray, lm: dict) -> tuple[Ima
     )
     hair_gate = np.maximum(feature_zone.astype(np.float32), smoothstep(46.0, 92.0, warped_luma))
     blend = tzone * 0.96 * hair_gate
-    # Keep 75%+ of the photo's real Asian eyes/eyelids; softly protect only the center pupil socket
     for ex, ey in (left_dst, right_dst):
         eye_r2 = ((xx - ex) / (size * 0.017)) ** 2 + ((yy - ey) / (size * 0.010)) ** 2
-        blend *= 0.72 + 0.28 * smoothstep(0.30, 1.40, eye_r2)
+        blend *= 0.74 + 0.26 * smoothstep(0.30, 1.40, eye_r2)
 
-    out_up = np.clip(harmonized_base + (matched - harmonized_base) * blend[:, :, None], 0.0, 255.0).astype(np.uint8)
-    out_img = Image.fromarray(out_up).transpose(Image.Transpose.ROTATE_180)
+    out_up = np.clip(harmonized_base + (matched - harmonized_base) * blend[:, :, None], 0.0, 255.0)
+    # Fill ONLY pure-black UV background gutter (RGB < 3) immediately adjacent to the neck/collarbone skin island
+    # so preserved collarbone bridge triangles never sample black padding AND dark hair shadows (luma 6..30) are 100% untouched!
+    if base_id in ('female_adult_08', 'female_adult_07', 'female_adult_05'):
+        yy_g, xx_g = np.mgrid[:size, :size].astype(np.float32)
+        out_l = out_up[:, :, 0] * 0.299 + out_up[:, :, 1] * 0.587 + out_up[:, :, 2] * 0.114
+        r_o, g_o, b_o = out_up[:, :, 0], out_up[:, :, 1], out_up[:, :, 2]
+        not_atlas = ~((xx_g > size * 0.64) & (yy_g > size * 0.72))
+        neck_skin_seed = (
+            not_atlas
+            & (yy_g > size * 0.44)
+            & (yy_g < size * 0.84)
+            & (xx_g > size * 0.14)
+            & (xx_g < size * 0.86)
+            & (out_l > 80.0)
+            & ((r_o - b_o) > 16.0)
+            & (r_o > g_o + 5.0)
+        )
+        near_neck = binary_dilation(neck_skin_seed, iterations=20)
+        pure_bg = (r_o < 4.0) & (g_o < 4.0) & (b_o < 4.0)
+        gutter = near_neck & pure_bg & not_atlas
+        if gutter.any():
+            neck_skin_fill = np.clip(harmonized_skin * np.array([0.96, 0.95, 0.94], dtype=np.float32), 0.0, 255.0)
+            gm = gaussian_filter(gutter.astype(np.float32), sigma=1.6)
+            out_up = out_up + (neck_skin_fill[None, None, :] - out_up) * np.clip(gm * 1.4, 0.0, 1.0)[:, :, None]
+    out_img = Image.fromarray(np.uint8(np.clip(out_up, 0.0, 255.0))).transpose(Image.Transpose.ROTATE_180)
     return out_img, harmonized_skin.astype(np.float32)
 
 
-def tint_region(dest: np.ndarray, luma: np.ndarray, mask: np.ndarray, hex_color: str, gamma: float = 0.68) -> np.ndarray:
+def tint_region(dest: np.ndarray, luma: np.ndarray, mask: np.ndarray, hex_color: str, gamma: float = 0.68, floor_l: float = 36.0) -> np.ndarray:
     sel = luma[mask > 0.65]
     if sel.size == 0:
         return dest
     ref = max(25.0, float(np.median(sel)))
-    shade = np.clip(((luma + 36.0) / (ref + 36.0)) ** gamma, 0.52, 1.18)
+    shade = np.clip(((luma + floor_l) / (ref + floor_l)) ** gamma, 0.50, 1.18)
     colored = rgb_tuple(hex_color) * shade[:, :, None]
     return dest + (colored - dest) * np.clip(mask, 0.0, 1.0)[:, :, None]
 
 
 def build_bride_cloth(spec: dict, skin_target: np.ndarray) -> Image.Image:
+    """Build clean 1024x1024 body texture matching each bride's baseId:
+    - female_party_01 (gowns 03..08, 10): real studio anatomical bare shoulders, collarbone, arms & hands, erasing the thin white/teal tank straps!
+    - female_adult_11 / 07 / 08 (Ao Dai 01, 02, 09): harmonized hands & neck skin matching face tone.
+    """
     size = 1024
     base_id = spec['baseId']
     raw = load_glb_texture(base_id, 'body').resize((size, size), Image.Resampling.LANCZOS)
@@ -547,62 +753,53 @@ def build_bride_cloth(spec: dict, skin_target: np.ndarray) -> Image.Image:
     red, green, blue = src[:, :, 0], src[:, :, 1], src[:, :, 2]
     luma = red * 0.213 + green * 0.715 + blue * 0.072
 
-    if base_id == 'female_adult_11':
-        skin_mask = (
-            (red - blue > 24.0)
-            & (luma > 95.0)
-            & (
-                ((yy > 0.70) & ((xx < 0.19) | (xx > 0.81)))
-                | ((yy > 0.37) & (yy < 0.51) & (np.abs(xx - 0.50) < 0.07))
-            )
+    if base_id == 'female_party_01':
+        clean = src.copy()
+        # Sample clean bare arm skin from female_party_01 (yy 0.52..0.68, xx 0.10..0.32)
+        arm_ref = np.median(clean[540:680, 100:320], axis=(0, 1))
+        # 1) Erase thin white/teal camisole straps & teal bra triangle in upper chest/shoulder zone (yy 0.41..0.77, xx 0.34..0.66)
+        is_teal_or_white = (
+            ((blue > red + 6.0) | ((red > 170.0) & (green > 165.0) & (blue > 158.0) & ((red - blue) < 28.0)))
+            & (yy > 0.40)
+            & (yy < 0.78)
+            & (xx > 0.32)
+            & (xx < 0.68)
+        )
+        # Paint ENTIRE camisole & teal/white strap zone (yy 0.24..0.78, xx 0.32..0.68) with smooth harmonized bare skin so zero white/teal fabric ever peeks near collarbones!
+        camisole_top = (yy > 0.24) & (yy < 0.78) & (xx > 0.32) & (xx < 0.68) & ((blue > red + 4.0) | ((red - blue) < 28.0) | (luma > 185.0))
+        erase_m = np.clip(gaussian_filter((is_teal_or_white | camisole_top).astype(np.float32), sigma=3.5) * 1.9, 0.0, 1.0)
+        clean = clean + (arm_ref[None, None, :] - clean) * erase_m[:, :, None]
+
+        # 2) Harmonize ALL bare arms, shoulders, chest & hands cleanly to exact face skin_target!
+        c_luma = clean[:, :, 0] * 0.213 + clean[:, :, 1] * 0.715 + clean[:, :, 2] * 0.072
+        bare_skin = (
+            (c_luma > 55.0)
+            & ((clean[:, :, 0] - clean[:, :, 2]) > 14.0)
+            & (clean[:, :, 0] > clean[:, :, 1] + 4.0)
+            & (yy > 0.36)
         ).astype(np.float32)
-        skin_mask = gaussian_filter(skin_mask, sigma=2.5)
-        if (skin_mask > 0.5).any():
-            cur_skin = np.median(src[skin_mask > 0.5], axis=0)
-            src = np.clip(src + (skin_target - cur_skin)[None, None, :] * skin_mask[:, :, None], 0.0, 255.0)
-        sleeve_region = (yy > 0.335) & (yy < 0.620) & (luma > 5.0) & (skin_mask < 0.25)
-        smoothed_sleeves = gaussian_filter(src, sigma=(2.8, 4.5, 0))
-        sleeve_f = gaussian_filter(sleeve_region.astype(np.float32), sigma=2.0)
-        src = src + (smoothed_sleeves - src) * sleeve_f[:, :, None]
-        luma2 = src[:, :, 0] * 0.213 + src[:, :, 1] * 0.715 + src[:, :, 2] * 0.072
-        dest = tint_region(src.copy(), luma2, sleeve_f, spec['fabric'], gamma=0.66)
-        return Image.fromarray(np.uint8(np.clip(dest, 0.0, 255.0)))
+        bare_skin = gaussian_filter(bare_skin, sigma=2.5)
+        if (bare_skin > 0.55).any():
+            cur_s = np.median(clean[bare_skin > 0.55], axis=0)
+            clean = np.clip(clean + (skin_target - cur_s)[None, None, :] * 0.85 * bare_skin[:, :, None], 0.0, 255.0)
+        return Image.fromarray(np.uint8(np.clip(clean, 0.0, 255.0)))
 
-    # female_adult_03 (bare-shoulder / strapless gowns 03, 05, 06, 07, 08, 10)
-    clean = src.copy()
-    arm_skin_sample = np.median(clean[520:620, 365:425], axis=(0, 1))
-    forearm_skin_sample = np.median(clean[540:640, 110:165], axis=(0, 1))
-    tat_raw = ((xx > 0.19) & (xx < 0.365) & (yy > 0.48) & (yy < 0.645) & (luma < 162.0) & (luma > 8.0)).astype(np.float32)
-    tat_mask = np.clip(gaussian_filter(tat_raw, sigma=5.5) * 2.6, 0.0, 1.0)
-    tat_blur = gaussian_filter(clean, sigma=(18.0, 18.0, 0))
-    tat_patch = tat_blur * 0.35 + arm_skin_sample[None, None, :] * 0.65
-    clean = clean + (tat_patch - clean) * tat_mask[:, :, None]
-
-    bracelet_raw = ((xx > 0.032) & (xx < 0.090) & (yy > 0.500) & (yy < 0.700)).astype(np.float32)
-    bracelet_mask = np.clip(gaussian_filter(bracelet_raw, sigma=3.5) * 1.4, 0.0, 1.0)
-    clean = clean + (forearm_skin_sample[None, None, :] - clean) * bracelet_mask[:, :, None]
-
-    purple_any = (
-        ((blue > green + 6.0) & (red > green + 1.0))
-        | ((xx > 0.265) & (xx < 0.735) & ((yy < 0.468) | (yy > 0.726)) & (luma > 4.0))
-        | ((xx < 0.105) & (yy > 0.48) & (yy < 0.71) & (blue > green + 4.0))
+    # Ao Dai (01 f11, 02 f07, 09 f08): harmonize ALL visible hand & neck skin pixels cleanly to skin_target,
+    # AND tint any residual dark wrist-cuff/jacket pixels on f07/f08/f11 to spec['fabric'] so zero dark cuffs ever peek out!
+    skin_mask = (
+        ((red - blue) > 18.0)
+        & (red > green + 4.0)
+        & (luma > 78.0)
     ).astype(np.float32)
-    purple_mask = np.clip(gaussian_filter(purple_any, sigma=2.5) * 1.6, 0.0, 1.0)
-    clean = clean + (arm_skin_sample[None, None, :] - clean) * purple_mask[:, :, None]
-
-    clean_luma = clean[:, :, 0] * 0.213 + clean[:, :, 1] * 0.715 + clean[:, :, 2] * 0.072
-    skin_iso = (
-        (clean_luma > 55.0)
-        & (clean[:, :, 0] - clean[:, :, 2] > 18.0)
-        & (clean[:, :, 0] > clean[:, :, 1] + 5.0)
-        & (yy < 0.90)
-    ).astype(np.float32)
-    skin_iso = gaussian_filter(skin_iso, sigma=3.0)
-    if (skin_iso > 0.55).any():
-        cur_arm = np.median(clean[skin_iso > 0.55], axis=0)
-        clean = np.clip(clean + (skin_target - cur_arm)[None, None, :] * 0.75 * skin_iso[:, :, None], 0.0, 255.0)
-
-    return Image.fromarray(np.uint8(np.clip(clean, 0.0, 255.0)))
+    skin_mask = gaussian_filter(skin_mask, sigma=2.5)
+    if (skin_mask > 0.5).any():
+        cur_skin = np.median(src[skin_mask > 0.5], axis=0)
+        src = np.clip(src + (skin_target - cur_skin)[None, None, :] * 0.85 * skin_mask[:, :, None], 0.0, 255.0)
+    cloth_mask = ((skin_mask < 0.25) & (luma > 3.0)).astype(np.float32)
+    cloth_mask = gaussian_filter(cloth_mask, sigma=2.0)
+    l2 = np.maximum(luma, 42.0)
+    src = tint_region(src, l2, cloth_mask, spec['fabric'], gamma=0.58)
+    return Image.fromarray(np.uint8(np.clip(src, 0.0, 255.0)))
 
 
 def build_male02_uv_xyz_map(size: int = 1024):
@@ -611,7 +808,7 @@ def build_male02_uv_xyz_map(size: int = 1024):
     x_map = np.zeros((size, size), dtype=np.float32)
     y_map = np.zeros((size, size), dtype=np.float32)
     f_mask = np.zeros((size, size), dtype=bool)
-    S = 0.9254  # exact normalized-to-metric scale verified on business_male_02.glb
+    S = 0.9254
 
     for p in prims:
         pos = np.asarray(p['pos'], dtype=np.float32)
@@ -622,13 +819,7 @@ def build_male02_uv_xyz_map(size: int = 1024):
             b0, b1, b2 = bones[i0], bones[i1], bones[i2]
             if not any(b in ('Bip01_Spine2', 'Bip01_Spine1', 'Bip01_Spine', 'Bip01_Neck') for b in (b0, b1, b2)):
                 continue
-            # Vertex metric coordinates: x_m = x*S, y_m = (z+1)*S, z_front = -y*S
             p0, p1, p2 = pos[i0], pos[i1], pos[i2]
-            # Check triangle is front-facing in chest zone
-            v01 = p1 - p0
-            v02 = p2 - p0
-            n = np.cross(v01, v02)
-            # In preRotation [-90,0,0], front normal has -n[1] > 0 (or check y < -0.025 front surface)
             avg_y = (p0[1] + p1[1] + p2[1]) / 3.0
             avg_zm = ((p0[2] + p1[2] + p2[2]) / 3.0 + 1.0) * S
             avg_xm = ((p0[0] + p1[0] + p2[0]) / 3.0) * S
@@ -673,7 +864,7 @@ def build_groom_cloth(num: str, spec: dict, skin_target: np.ndarray, male02_uv_x
     hand_mask = gaussian_filter(hand_mask, sigma=2.0)
     if (hand_mask > 0.5).any():
         cur_hand = np.median(dest[hand_mask > 0.5], axis=0)
-        dest = np.clip(dest + (skin_target - cur_hand)[None, None, :] * 0.75 * hand_mask[:, :, None], 0.0, 255.0)
+        dest = np.clip(dest + (skin_target - cur_hand)[None, None, :] * 0.78 * hand_mask[:, :, None], 0.0, 255.0)
 
     tie_uv = (
         ((yy >= 0.068) & (yy < 0.145) & (xx > 0.350) & (xx < 0.602))
@@ -681,7 +872,8 @@ def build_groom_cloth(num: str, spec: dict, skin_target: np.ndarray, male02_uv_x
     ).astype(np.float32)
 
     # 2. Sleeves down to shoulder-cap seam (yy = 0.566)
-    l_clean = np.maximum(luma, 44.0)
+    l_clean = np.maximum(luma, 46.0)
+    gamma_j = 0.48 if spec.get('deepBlack') or spec.get('velvetSuit') else 0.64
     if spec['cut'] == 'ao-dai':
         sleeves = (((xx < 0.375) | (xx > 0.625)) & (yy > 0.145) & (yy < 0.568)).astype(np.float32)
         sleeves = gaussian_filter(sleeves, sigma=1.5)
@@ -689,13 +881,14 @@ def build_groom_cloth(num: str, spec: dict, skin_target: np.ndarray, male02_uv_x
     else:
         sleeves = (((xx < 0.295) | (xx > 0.705)) & (yy > 0.145) & (yy < 0.566)).astype(np.float32)
         sleeves = gaussian_filter(sleeves, sigma=1.5)
-        dest = tint_region(dest, l_clean, sleeves, spec['fabric'], gamma=0.68)
+        dest = tint_region(dest, l_clean, sleeves, spec['fabric'], gamma=gamma_j, floor_l=54.0)
 
     # 3. Trousers strictly below the sleeve cap (yy > 0.568)
     trousers = (((xx < 0.288) | (xx > 0.712)) & (yy > 0.568)).astype(np.float32)
     trousers = gaussian_filter(trousers, sigma=1.2)
-    l_trouser = np.maximum(luma, 36.0)
-    dest = tint_region(dest, l_trouser, trousers, spec['trouser'], gamma=0.52 if spec['cut'] == 'ao-dai' else 0.68)
+    l_trouser = np.maximum(luma, 38.0)
+    gamma_t = 0.48 if spec['trouser'] in ('#131418', '#16161b') else (0.52 if spec['cut'] == 'ao-dai' else 0.64)
+    dest = tint_region(dest, l_trouser, trousers, spec['trouser'], gamma=gamma_t, floor_l=50.0)
 
     # 4. Shoes
     shoes = (
@@ -705,9 +898,9 @@ def build_groom_cloth(num: str, spec: dict, skin_target: np.ndarray, male02_uv_x
         & (tie_uv < 0.5)
     ).astype(np.float32)
     shoes = gaussian_filter(shoes, sigma=1.5)
-    dest = tint_region(dest, luma, shoes, spec['shoe'], gamma=0.65)
+    dest = tint_region(dest, luma, shoes, spec['shoe'], gamma=0.60)
 
-    # 5. Center suit torso, shirt V, tie & REAL photo-projected suit chest/lapels from reconstruction/*.glb
+    # 5. Center suit torso, shirt V, open-collar skin V (05,06,07), olive waistcoat (04), & crisp pocket square
     if spec['cut'] == 'suit':
         shirt_bib = (yy > 0.40) & (yy < 0.58) & (np.abs(xx - 0.50) < 0.08) & (luma > 95.0)
         shirt_collar = (yy > 0.40) & (yy < 0.59) & (((xx > 0.295) & (xx < 0.405)) | ((xx > 0.595) & (xx < 0.705))) & (luma > 95.0)
@@ -721,34 +914,33 @@ def build_groom_cloth(num: str, spec: dict, skin_target: np.ndarray, male02_uv_x
         in_center = in_center * (1.0 - ((yy > 0.566) & ((xx < 0.288) | (xx > 0.712))).astype(np.float32))
         suit_torso = np.clip(in_center * (1.0 - shirt_all), 0.0, 1.0)
         suit_torso = gaussian_filter(suit_torso, sigma=1.5)
-        dest = tint_region(dest, l_clean, suit_torso, spec['fabric'], gamma=0.68)
-        dest = tint_region(dest, luma, shirt_all, spec['shirt'], gamma=0.45)
+        dest = tint_region(dest, l_clean, suit_torso, spec['fabric'], gamma=gamma_j, floor_l=54.0)
+        dest = tint_region(dest, luma, shirt_all, spec['shirt'], gamma=0.42)
 
-        # Project ONLY contrasting jet-black satin shawl lapels & pocket square on 08 (white tux) & 10 (burgundy velvet)!
-        if spec.get('blackLapelProject'):
-            pos_r, uv_r, idx_r, tex_r = load_recon_glb(RECON / f'{num}-groom.glb')
-            front_rgb, front_mask, sc = render_recon_ortho(pos_r, uv_r, idx_r, tex_r, back=False)
-            x_map, y_map, f_mask = male02_uv_xyz
-            proj_zone = (
-                f_mask
-                & (y_map > 1.08)
-                & (y_map < 1.485)
-                & (np.abs(x_map) < 0.150)
-                & (yy > 0.155)
-                & (yy < 0.66)
-                & (xx > 0.295)
-                & (xx < 0.705)
-                & (shirt_all < 0.25)
-            )
-            if proj_zone.any():
-                proj_rgb, proj_ok = sample_ortho_rgb(front_rgb, front_mask, x_map, y_map + 0.020, sc)
-                proj_luma = proj_rgb[:, :, 0] * 0.299 + proj_rgb[:, :, 1] * 0.587 + proj_rgb[:, :, 2] * 0.114
-                # Only paint the dark black satin lapel & pocket square pixels (luma < 65 on white 08, < 34 on burgundy 10)
-                thresh = 72.0 if num == '08' else 36.0
-                lapel_hit = proj_ok & (~is_skin_pixel(proj_rgb)) & proj_zone & (proj_luma < thresh)
-                blend_m = gaussian_filter(lapel_hit.astype(np.float32), sigma=1.6) * (1.0 - np.clip(shirt_all * 2.5, 0.0, 1.0))
-                lapel_col = np.array([22.0, 22.0, 26.0], dtype=np.float32) * np.clip((proj_luma + 18.0) / 36.0, 0.65, 1.35)[:, :, None]
-                dest = dest + (lapel_col - dest) * np.clip(blend_m * 1.15, 0.0, 1.0)[:, :, None]
+        # Look 04: 3-piece Olive-Green Waistcoat V-front inside lower shirt bib (yy in 0.40..0.520)
+        if spec.get('waistcoat'):
+            wc_v_half = 0.008 + np.maximum(0.0, yy - 0.455) * 0.52
+            wc_mask = (
+                shirt_bib
+                & (yy >= 0.400)
+                & (yy <= 0.520)
+                & ((yy < 0.455) | (np.abs(xx - 0.50) > wc_v_half))
+            ).astype(np.float32)
+            wc_mask = gaussian_filter(wc_mask, sigma=1.4)
+            dest = tint_region(dest, np.maximum(luma, 80.0), wc_mask, spec['waistcoat'], gamma=0.45)
+
+        # Looks 05, 06, 07: Crisp subtle top-button throat V notch (strictly top 2cm at collar yy >= 0.542, NEVER down chest!)
+        if spec.get('openCollar'):
+            v_frac = np.clip((yy - 0.542) / 0.036, 0.0, 1.0)
+            skin_v = (
+                shirt_bib
+                & (yy >= 0.542)
+                & (yy <= 0.580)
+                & (np.abs(xx - 0.50) < (0.003 + 0.015 * v_frac))
+            ).astype(np.float32)
+            skin_v_blur = gaussian_filter(skin_v, sigma=1.6)
+            neck_skin = skin_target * np.array([0.92, 0.90, 0.89], dtype=np.float32)
+            dest = dest + (neck_skin[None, None, :] - dest) * np.clip(skin_v_blur * 1.1, 0.0, 1.0)[:, :, None]
 
         # Crisp white silk breast pocket square on 05 (navy double-breasted suit)
         if spec.get('pocketSquare'):
@@ -765,9 +957,6 @@ def build_groom_cloth(num: str, spec: dict, skin_target: np.ndarray, male02_uv_x
             ps_mask = gaussian_filter(ps_mask, sigma=1.2)
             dest = dest + (rgb_tuple(spec['pocketSquare'])[None, None, :] - dest) * np.clip(ps_mask * 1.2, 0.0, 1.0)[:, :, None]
 
-        # Re-apply crisp shirt & tie last so shirt V is 100% spotless white underneath our 3D bowtie
-        dest = tint_region(dest, luma, shirt_all, spec['shirt'], gamma=0.45)
-
         tie_top = gaussian_filter(tie_uv, sigma=1.2)
         tie_col = spec['tie'] if spec['tie'] else spec['shirt']
         dest = dest + (rgb_tuple(tie_col)[None, None, :] - dest) * tie_top[:, :, None]
@@ -777,7 +966,9 @@ def build_groom_cloth(num: str, spec: dict, skin_target: np.ndarray, male02_uv_x
 
 def main():
     import sys
-    only = set(sys.argv[1:])
+    args = sys.argv[1:]
+    fast_fc = '--faces-cloth-only' in args
+    only = {a for a in args if not a.startswith('--')}
     landmarks = json.loads(LANDMARKS_JSON.read_text(encoding='utf-8'))
     male02_uv_xyz = build_male02_uv_xyz_map(1024)
 
@@ -788,30 +979,37 @@ def main():
         photo = np.array(Image.open(LOOKS / f'{num}.webp').convert('RGB'), dtype=np.float32)
         lm_pair = landmarks[num]
 
-        # Bride face, cloth, photo-baked garment & optional sleeve
+        # Bride face (baked onto headId!), cloth (baked onto baseId!), & optional garment/normal/rough/sleeve
         b_spec = BRIDE_SPECS[num]
-        b_face_img, b_skin = build_face_atlas(b_spec['baseId'], photo, lm_pair['bride'])
+        b_face_img, b_skin = build_face_atlas(b_spec.get('headId', b_spec['baseId']), photo, lm_pair['bride'])
         b_face_img.save(LOOKS / f'{num}-bride-face.webp', 'WEBP', quality=90, method=5)
         b_cloth_img = build_bride_cloth(b_spec, b_skin)
         b_cloth_img.save(LOOKS / f'{num}-bride-cloth.webp', 'WEBP', quality=88, method=5)
-        b_garm_img, b_sleeve_img = bake_garment_and_sleeve(RECON / f'{num}-bride.glb', b_spec, is_bride=True)
-        b_garm_img.save(LOOKS / f'{num}-bride-garment.webp', 'WEBP', quality=90, method=5)
-        if b_sleeve_img is not None:
-            b_sleeve_img.save(LOOKS / f'{num}-bride-sleeve.webp', 'WEBP', quality=88, method=5)
+        b_rough_img = None
+        b_sleeve_img = None
+        if not fast_fc:
+            b_garm_img, b_nrm_img, b_rough_img, b_sleeve_img = bake_garment_and_sleeve(RECON / f'{num}-bride.glb', b_spec, is_bride=True)
+            b_garm_img.save(LOOKS / f'{num}-bride-garment.webp', 'WEBP', quality=90, method=5)
+            b_nrm_img.save(LOOKS / f'{num}-bride-garment-nrm.webp', 'WEBP', quality=86, method=4)
+            if b_rough_img is not None:
+                b_rough_img.save(LOOKS / f'{num}-bride-garment-rough.webp', 'WEBP', quality=85, method=4)
+            if b_sleeve_img is not None:
+                b_sleeve_img.save(LOOKS / f'{num}-bride-sleeve.webp', 'WEBP', quality=90, method=5)
 
-        # Groom face, cloth, and for Ao Dai photo-baked garment & sleeve
+        # Groom face, cloth, and for Ao Dai photo-baked garment, 3D normal map & sleeve
         g_spec = GROOM_SPECS[num]
         g_face_img, g_skin = build_face_atlas(g_spec['baseId'], photo, lm_pair['groom'])
         g_face_img.save(LOOKS / f'{num}-groom-face.webp', 'WEBP', quality=90, method=5)
         g_cloth_img = build_groom_cloth(num, g_spec, g_skin, male02_uv_xyz)
         g_cloth_img.save(LOOKS / f'{num}-groom-cloth.webp', 'WEBP', quality=88, method=5)
-        if g_spec['cut'] == 'ao-dai':
-            g_garm_img, g_sleeve_img = bake_garment_and_sleeve(RECON / f'{num}-groom.glb', g_spec, is_bride=False)
+        if not fast_fc and g_spec['cut'] == 'ao-dai':
+            g_garm_img, g_nrm_img, _g_rough, g_sleeve_img = bake_garment_and_sleeve(RECON / f'{num}-groom.glb', g_spec, is_bride=False)
             g_garm_img.save(LOOKS / f'{num}-groom-garment.webp', 'WEBP', quality=90, method=5)
+            g_nrm_img.save(LOOKS / f'{num}-groom-garment-nrm.webp', 'WEBP', quality=86, method=4)
             if g_sleeve_img is not None:
                 g_sleeve_img.save(LOOKS / f'{num}-groom-sleeve.webp', 'WEBP', quality=88, method=5)
 
-        print(f'baked look {num}: bride+garment{"+sleeve" if b_sleeve_img else ""} | groom{"+garment+sleeve" if g_spec["cut"] == "ao-dai" else "+suit"}')
+        print(f'baked studio-2 look {num} ({b_spec["baseId"]}+{b_spec["headId"]})')
 
 
 if __name__ == '__main__':

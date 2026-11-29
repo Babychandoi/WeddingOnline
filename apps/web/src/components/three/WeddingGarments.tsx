@@ -6,31 +6,32 @@ import type { WeddingWardrobePerson } from '@dco/shared';
 import * as THREE from 'three';
 import { detailNormal } from './pbr';
 
-const WEDDING_GARMENT_VERSION = 'flow-12';
+const WEDDING_GARMENT_VERSION = 'studio-5';
 
 const SKIRT_CUTS = {
-  ball: { hem: 0.54, flare: 1.50, train: 0.24 },
-  line: { hem: 0.38, flare: 1.18, train: 0.14 },
-  column: { hem: 0.25, flare: 2.15, train: 0.16 },
-  mermaid: { hem: 0.40, flare: 4.5, train: 0.22 },
+  ball: { hem: 0.56, flare: 1.42, train: 0.30 },
+  line: { hem: 0.40, flare: 1.18, train: 0.20 },
+  column: { hem: 0.27, flare: 2.05, train: 0.28 },
+  mermaid: { hem: 0.43, flare: 4.3, train: 0.26 },
 };
 
 const DRAPE: Record<string, readonly [number, number, number]> = {
-  '01': [7, 0.007, 0.72], '02': [5, 0.006, 0.86], '03': [12, 0.024, 0.96], '04': [11, 0.014, 0.88],
-  '05': [5, 0.013, 1.25], '06': [14, 0.018, 0.72], '07': [10, 0.020, 0.78], '08': [9, 0.015, 1.55],
-  '09': [6, 0.007, 0.76], '10': [6, 0.018, 1.15],
+  '01': [7, 0.008, 0.72], '02': [5, 0.007, 0.86], '03': [6, 0.032, 0.90], '04': [11, 0.015, 0.88],
+  '05': [5, 0.014, 1.20], '06': [14, 0.020, 0.72], '07': [14, 0.022, 0.76], '08': [9, 0.016, 1.50],
+  '09': [6, 0.008, 0.76], '10': [6, 0.018, 1.15],
 };
 
-const FABRIC_NORMAL_SCALE = new THREE.Vector2(0.07, 0.07);
+const FABRIC_NORMAL_SCALE = new THREE.Vector2(0.10, 0.10);
+const BAKED_NORMAL_SCALE = new THREE.Vector2(0.85, 0.85);
 const garmentTexLoader = new THREE.TextureLoader();
 const garmentTexCache = new Map<string, THREE.Texture>();
 
-function loadGarmentTexture(url: string, repeatX = false): THREE.Texture {
-  const key = `${url}:${repeatX ? 'rep' : 'clamp'}`;
+function loadGarmentTexture(url: string, repeatX = false, linear = false): THREE.Texture {
+  const key = `${url}:${repeatX ? 'rep' : 'clamp'}:${linear ? 'lin' : 'srgb'}`;
   const cached = garmentTexCache.get(key);
   if (cached) return cached;
   const tex = garmentTexLoader.load(url);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   tex.flipY = true;
   tex.anisotropy = 4;
   tex.wrapS = repeatX ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
@@ -172,11 +173,11 @@ function sampleFemaleCrossSection(y: number, rxBoost = 0, rzBoost = 0): [number,
     [1.495, -0.042, 0.060, 0.059], // mandarin collar top
     [1.460, -0.042, 0.068, 0.065], // collar base
     [1.410, -0.036, 0.156, 0.095], // raglan shoulder yoke
-    [1.350, -0.014, 0.156, 0.116], // upper chest (encloses female_adult_03 bust cleanly)
-    [1.270, -0.008, 0.156, 0.122], // full bust
-    [1.190, -0.012, 0.135, 0.105], // underbust taper
-    [1.120, -0.012, 0.124, 0.096], // natural pinched waist
-    [1.030, -0.014, 0.148, 0.114], // high hip
+    [1.350, -0.012, 0.154, 0.118], // upper chest (encloses female_adult_11 cleanly)
+    [1.270, -0.006, 0.156, 0.126], // full bust
+    [1.190, -0.012, 0.135, 0.106], // underbust taper
+    [1.120, -0.012, 0.123, 0.097], // natural pinched waist
+    [1.030, -0.014, 0.148, 0.115], // high hip
     [0.930, -0.018, 0.164, 0.128], // full hip
   ];
   const clampedY = THREE.MathUtils.clamp(y, pts[pts.length - 1][0], pts[0][0]);
@@ -199,14 +200,14 @@ function sampleFemaleCrossSection(y: number, rxBoost = 0, rzBoost = 0): [number,
 
 function sampleMaleCrossSection(y: number): [number, number, number] {
   const pts: Array<[number, number, number, number]> = [
-    [1.545, -0.010, 0.068, 0.068], // stand collar top
-    [1.505, -0.012, 0.094, 0.084], // collar base
-    [1.468, -0.016, 0.194, 0.122], // wide smooth raglan shoulder slope
-    [1.390, -0.014, 0.206, 0.144], // upper chest
-    [1.310, -0.010, 0.204, 0.152], // chest
-    [1.180, -0.006, 0.198, 0.148], // ribs
-    [1.050, -0.002, 0.200, 0.154], // straight waist
-    [0.885, 0.002, 0.212, 0.166], // hip split line cleanly enclosing trouser waist
+    [1.545, -0.010, 0.068, 0.068],
+    [1.505, -0.012, 0.094, 0.084],
+    [1.468, -0.016, 0.194, 0.122],
+    [1.390, -0.014, 0.206, 0.144],
+    [1.310, -0.010, 0.204, 0.152],
+    [1.180, -0.006, 0.198, 0.148],
+    [1.050, -0.002, 0.200, 0.154],
+    [0.885, 0.002, 0.212, 0.166],
   ];
   const clampedY = THREE.MathUtils.clamp(y, pts[pts.length - 1][0], pts[0][0]);
   for (let i = 0; i < pts.length - 1; i++) {
@@ -226,12 +227,16 @@ function sampleMaleCrossSection(y: number): [number, number, number] {
   return [last[1], last[2], last[3]];
 }
 
+function smoothstepNum(lo: number, hi: number, v: number): number {
+  const t = THREE.MathUtils.clamp((v - lo) / Math.max(1e-6, hi - lo), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 /** Build continuous 1-piece skinned Áo Dài (bodice + flowing front/back tà panels) mapped to left/right halves of garment atlas. */
 function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, back = false): THREE.BufferGeometry {
   const isMale = look.body === 'm';
   const yTop = isMale ? 1.545 : 1.495;
   const ySplit = isMale ? 0.880 : 0.900;
-  // Authentic Vietnamese Áo Dài hem stops ~14cm above floor on bride so wide flowing silk trousers clearly shine below
   const yBot = isMale ? 0.455 : 0.145;
   const [pleats, amplitude] = DRAPE[look.reference];
 
@@ -256,7 +261,7 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
       rx += belowSplit * 0.018;
       rz += belowSplit * 0.014;
     } else {
-      [zc, rx, rz] = sampleFemaleCrossSection(y, belowSplit * 0.024, belowSplit * 0.016);
+      [zc, rx, rz] = sampleFemaleCrossSection(y, belowSplit * 0.026, belowSplit * 0.016);
     }
 
     const slitOpen = belowSplit > 0 ? 0.012 + (isMale ? 0.065 : 0.105) * Math.pow(belowSplit, 0.9) : 0;
@@ -277,7 +282,6 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
       const z = zc + Math.cos(angle) * (rz + fold + bustBump) + fwdMargin;
 
       positions.push(x, y, z);
-      // Left half [0.008..0.492] = FRONT photo-baked panel; right half [0.508..0.992] = BACK matched panel
       const uTex = (back ? 0.508 : 0.008) + u * 0.484;
       uvs.push(uTex, 1 - vNorm);
       pushSkinWeight(skinIndices, skinWeights, wMap, y, x, back ? 'ao_back' : 'ao_front');
@@ -301,16 +305,19 @@ function buildAoDaiGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex, 
 }
 
 /**
- * Welded continuous SkinnedMesh raglan sleeves driven directly by idle t=0 bone positions
- * (Clavicle -> UpperArm -> Forearm -> Hand). Eliminates all shoulder gaps/horns and matches torso fabric 100%.
+ * Welded continuous SkinnedMesh sleeves driven directly by idle t=0 bone positions.
+ * Supports opaque silk Áo Dài sleeves, sheer Chantilly lace long sleeves (04, slightly proud over bare skin),
+ * and airy blush floral tulle butterfly flutter sleeves (06).
  */
 function buildRaglanSleevesGeometry(
   look: WeddingWardrobePerson,
   wMap: BoneWeightIndex,
   inverses: THREE.Matrix4[],
-  flutter = false,
+  mode: 'aodai' | 'sheer-lace' | 'flutter' = 'aodai',
 ): THREE.BufferGeometry {
   const isMale = look.body === 'm';
+  const flutter = mode === 'flutter';
+  const sheerLace = mode === 'sheer-lace';
   const bonePos = (idx: number) => new THREE.Vector3().setFromMatrixPosition(inverses[idx].clone().invert());
 
   const positions: number[] = [];
@@ -320,8 +327,8 @@ function buildRaglanSleevesGeometry(
   const skinWeights: number[] = [];
   let vBase = 0;
 
-  const rows = flutter ? 14 : 26;
-  const cols = 22;
+  const rows = flutter ? 16 : 26;
+  const cols = 24;
 
   for (const side of ['left', 'right'] as const) {
     const isLeft = side === 'left';
@@ -335,19 +342,18 @@ function buildRaglanSleevesGeometry(
     const pFore = bonePos(foreIdx);
     const pHand = bonePos(handIdx);
 
-    // Anchor shoulder root tucked cleanly inside the raglan shoulder slope (NO football shoulder-pad humps!)
-    const pRoot = pClav.clone().lerp(pArm, isMale ? 0.34 : 0.40);
-    pRoot.y -= isMale ? 0.032 : 0.018;
-    pRoot.z -= isMale ? 0.004 : 0.004;
+    const pRoot = pClav.clone().lerp(pArm, isMale ? 0.34 : sheerLace ? 0.48 : 0.40);
+    pRoot.y -= isMale ? 0.032 : flutter ? 0.008 : 0.016;
+    pRoot.z -= 0.004;
 
     const pDeltoid = pArm.clone();
-    pDeltoid.y -= isMale ? 0.014 : 0.008;
+    pDeltoid.y -= isMale ? 0.014 : 0.006;
 
-    const pWrist = pFore.clone().lerp(pHand, flutter ? 0.0 : 0.95);
-    const pFlutterEnd = pArm.clone().lerp(pFore, 0.52);
+    const pWrist = pFore.clone().lerp(pHand, 0.94);
+    const pFlutterEnd = pArm.clone().lerp(pFore, 0.48);
 
     const curve = flutter
-      ? new THREE.CatmullRomCurve3([pRoot, pDeltoid, pArm.clone().lerp(pFore, 0.24), pFlutterEnd])
+      ? new THREE.CatmullRomCurve3([pRoot, pDeltoid, pArm.clone().lerp(pFore, 0.22), pFlutterEnd])
       : new THREE.CatmullRomCurve3([pRoot, pDeltoid, pFore, pWrist]);
 
     const upSeed = new THREE.Vector3(0, 0, 1);
@@ -361,16 +367,14 @@ function buildRaglanSleevesGeometry(
       const center = curve.getPoint(t);
       const tang = curve.getTangent(t).normalize();
 
-      // Parallel transport frame to prevent twisting along arm bend
       const qStep = new THREE.Quaternion().setFromUnitVectors(prevT, tang);
       curN.applyQuaternion(qStep).normalize();
       curB.crossVectors(tang, curN).normalize();
       prevT = tang;
 
-      // Natural tailored raglan radius progression from tapered shoulder cap -> bicep -> elbow -> wrist cuff
       let rad: number;
       if (flutter) {
-        rad = THREE.MathUtils.lerp(0.042, 0.068, Math.pow(t, 0.85));
+        rad = THREE.MathUtils.lerp(0.046, 0.082, Math.pow(t, 0.80));
       } else if (isMale) {
         rad = t < 0.20
           ? THREE.MathUtils.lerp(0.052, 0.060, t / 0.20)
@@ -378,14 +382,15 @@ function buildRaglanSleevesGeometry(
             ? THREE.MathUtils.lerp(0.060, 0.053, (t - 0.20) / 0.38)
             : THREE.MathUtils.lerp(0.053, 0.044, (t - 0.58) / 0.42);
       } else {
-        rad = t < 0.16
-          ? THREE.MathUtils.lerp(0.042, 0.046, t / 0.16)
+        // Sheer Chantilly lace sits 4mm proud over real bare female_adult_11 arms so warm skin glows through without z-fighting
+        const boost = sheerLace ? 0.0045 : 0;
+        rad = (t < 0.16
+          ? THREE.MathUtils.lerp(0.043, 0.047, t / 0.16)
           : t < 0.58
-            ? THREE.MathUtils.lerp(0.046, 0.039, (t - 0.16) / 0.42)
-            : THREE.MathUtils.lerp(0.039, 0.033, (t - 0.58) / 0.42);
+            ? THREE.MathUtils.lerp(0.047, 0.040, (t - 0.16) / 0.42)
+            : THREE.MathUtils.lerp(0.040, 0.034, (t - 0.58) / 0.42)) + boost;
       }
 
-      // Compute smooth bone weights along sleeve
       const pairs: Array<[number, number]> = [];
       if (flutter) {
         const wArm = THREE.MathUtils.smoothstep(t, 0.15, 0.65);
@@ -409,17 +414,14 @@ function buildRaglanSleevesGeometry(
       for (let c = 0; c <= cols; c++) {
         const u = c / cols;
         const ang = u * Math.PI * 2;
-        const ripple = flutter ? 0.008 * Math.sin(ang * 7) * t : 0.0018 * Math.sin(ang * 4 + t * 5) * t;
+        const ripple = flutter ? 0.011 * Math.sin(ang * 8) * Math.pow(t, 0.9) : 0.0018 * Math.sin(ang * 4 + t * 5) * t;
         const rx = rad + ripple;
         const dx = (curN.x * Math.cos(ang) + curB.x * Math.sin(ang)) * rx;
         let dy = (curN.y * Math.cos(ang) + curB.y * Math.sin(ang)) * rx;
-        if (dy > 0) dy *= capSquash; // flatten upper shoulder hump smoothly into raglan slope
+        if (dy > 0) dy *= capSquash;
         const dz = (curN.z * Math.cos(ang) + curB.z * Math.sin(ang)) * rx;
-        const px = center.x + dx;
-        const py = center.y + dy;
-        const pz = center.z + dz;
 
-        positions.push(px, py, pz);
+        positions.push(center.x + dx, center.y + dy, center.z + dz);
         uvs.push(u, 1 - t);
         pushTop4Weights(skinIndices, skinWeights, pairs);
 
@@ -443,12 +445,12 @@ function buildRaglanSleevesGeometry(
   return geo;
 }
 
-/** Wide-leg flowing silk Áo Dài trousers tucked neatly inside tunic hip & flaring gracefully to ankles. */
+/** Wide-leg flowing pleated silk Áo Dài trousers (quần lụa ống rộng) gracefully flaring around ankles. */
 function buildAoDaiTrousersGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
   const yTop = 0.91;
-  const yBot = 0.038;
-  const rows = 20;
-  const cols = 18;
+  const yBot = 0.032;
+  const rows = 24;
+  const cols = 24;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -461,15 +463,16 @@ function buildAoDaiTrousersGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry
     for (let r = 0; r <= rows; r++) {
       const t = r / rows;
       const y = THREE.MathUtils.lerp(yTop, yBot, t);
-      const cx = sign * THREE.MathUtils.lerp(0.068, 0.062, t);
-      const cz = THREE.MathUtils.lerp(-0.016, -0.026, t);
-      const lowFlare = THREE.MathUtils.smoothstep(t, 0.42, 1.0);
-      const radX = THREE.MathUtils.lerp(0.056, 0.106, lowFlare);
-      const radZ = THREE.MathUtils.lerp(0.056, 0.106, lowFlare);
+      const cx = sign * THREE.MathUtils.lerp(0.068, 0.065, t);
+      const cz = THREE.MathUtils.lerp(-0.016, -0.024, t);
+      const lowFlare = THREE.MathUtils.smoothstep(t, 0.36, 1.0);
+      const radX = THREE.MathUtils.lerp(0.058, 0.118, lowFlare);
+      const radZ = THREE.MathUtils.lerp(0.058, 0.114, lowFlare);
       for (let c = 0; c <= cols; c++) {
         const u = c / cols;
         const ang = u * Math.PI * 2;
-        const ripple = 0.006 * Math.sin(ang * 6 + t * 2) * lowFlare;
+        // Soft flowing silk vertical pleats matching authentic Vietnamese quần lụa ống rộng
+        const ripple = (0.008 * Math.sin(ang * 10 + t * 1.4) + 0.004 * Math.cos(ang * 5)) * lowFlare;
         const px = cx + Math.sin(ang) * (radX + ripple);
         const pz = cz + Math.cos(ang) * (radZ + ripple);
         positions.push(px, y, pz);
@@ -512,8 +515,8 @@ function buildBridalShoesGeometry(wMap: BoneWeightIndex, floorGown = false): THR
       const t = r / rows;
       const y = THREE.MathUtils.lerp(0.056, 0.004, t);
       const scaleW = Math.sin(t * Math.PI * 0.75 + 0.35);
-      const rx = 0.036 * scaleW;
-      const zFront = THREE.MathUtils.lerp(0.028, floorGown ? 0.068 : 0.096, smoothstepNum(0.2, 0.9, t));
+      const rx = 0.035 * scaleW;
+      const zFront = THREE.MathUtils.lerp(0.028, floorGown ? 0.066 : 0.098, smoothstepNum(0.2, 0.9, t));
       const zBack = -0.075;
       for (let c = 0; c <= cols; c++) {
         const ang = (c / cols) * Math.PI * 2;
@@ -541,13 +544,15 @@ function buildBridalShoesGeometry(wMap: BoneWeightIndex, floorGown = false): THR
   return geo;
 }
 
-function smoothstepNum(lo: number, hi: number, v: number): number {
-  const t = THREE.MathUtils.clamp((v - lo) / Math.max(1e-6, hi - lo), 0, 1);
-  return t * t * (3 - 2 * t);
-}
-
 /**
- * Continuous seamless bridal gown with clean front/back UV split onto the 1024x1024 photo-baked garment atlas.
+ * Continuous seamless bridal gown with architectural look-matched silhouettes:
+ * - 03: Flat-folded satin off-shoulder sweetheart collar (arm-weighted!) + 6 sculptural Mikado box pleats + floor train
+ * - 04: Crisp square Chantilly lace neckline + romantic A-line sweep
+ * - 05: 100% strapless sculpted sweetheart satin bodice + floor-puddle bias column train
+ * - 06: Deep romantic blush floral V-neck + airy A-line tulle
+ * - 07: Soft draped cowl-neck spaghetti-strap beach chiffon with crisp vertical pleats
+ * - 08: Delicate beaded champagne straps + hourglass mermaid flare & sweep train
+ * - 10: Architectural asymmetric one-shoulder ivory satin column + floor sweep train
  */
 function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): THREE.BufferGeometry {
   const profile = SKIRT_CUTS[look.cut as keyof typeof SKIRT_CUTS] ?? SKIRT_CUTS.line;
@@ -555,9 +560,9 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
   const ref = look.reference;
 
   const yWaist = 1.12;
-  const yBot = 0.022;
-  const rows = 44;
-  const halfCols = 32;
+  const yBot = 0.018;
+  const rows = 48;
+  const halfCols = 36;
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -579,20 +584,29 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
 
         let yTopAtAngle = 1.355;
         if (ref === '03') {
-          yTopAtAngle = 1.345 - 0.044 * Math.pow(Math.max(0, cosA), 2) - 0.022 * Math.max(0, -cosA);
+          // Sweetheart neckline cleanly meeting the sculpted off-shoulder folded satin cuff
+          yTopAtAngle = 1.340 - 0.054 * Math.pow(Math.max(0, cosA), 2.4) - 0.025 * Math.max(0, -cosA);
         } else if (ref === '04') {
-          yTopAtAngle = 1.385 - 0.020 * Math.pow(Math.max(0, cosA), 3);
+          // Crisp tailored square Chantilly lace neckline matching 04.webp
+          const sq = smoothstepNum(0.45, 0.72, Math.max(0, cosA));
+          yTopAtAngle = 1.392 - 0.036 * sq - 0.018 * Math.max(0, -cosA);
         } else if (ref === '05') {
-          yTopAtAngle = 1.350 - 0.032 * Math.pow(Math.max(0, cosA), 2);
+          // 100% strapless sweetheart satin bustier matching 05.webp
+          const dip = 0.032 * Math.pow(Math.max(0, cosA), 5.0);
+          const cup = 0.016 * Math.exp(-Math.pow((Math.abs(sinA) - 0.42) / 0.24, 2)) * Math.max(0, cosA);
+          yTopAtAngle = 1.345 + cup - dip - 0.024 * Math.max(0, -cosA);
         } else if (ref === '06') {
           // Deep romantic blush floral V-neck matching 06.webp
-          yTopAtAngle = 1.385 - 0.088 * Math.pow(Math.max(0, cosA), 2.0);
+          yTopAtAngle = 1.388 - 0.092 * Math.pow(Math.max(0, cosA), 2.2);
         } else if (ref === '07') {
-          yTopAtAngle = 1.372 - 0.052 * Math.pow(Math.max(0, cosA), 2.5);
+          // Draped summer chiffon cowl neckline matching 07.webp
+          yTopAtAngle = 1.368 - 0.056 * Math.pow(Math.max(0, cosA), 2.0);
         } else if (ref === '08') {
-          yTopAtAngle = 1.370 - 0.020 * Math.pow(Math.max(0, cosA), 2);
+          // Elegant champagne beaded scoop bodice matching 08.webp
+          yTopAtAngle = 1.364 - 0.024 * Math.pow(Math.max(0, cosA), 2.2);
         } else if (ref === '10') {
-          yTopAtAngle = 1.335 + 0.082 * THREE.MathUtils.clamp((-sinA + 0.4) * 0.72, 0, 1);
+          // Architectural asymmetric one-shoulder neckline sweeping up to bride's right shoulder (sinA < 0)
+          yTopAtAngle = 1.330 + 0.095 * THREE.MathUtils.clamp((-sinA + 0.42) * 0.74, 0, 1);
         }
 
         let y: number;
@@ -604,30 +618,42 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
           const tb = vNorm / 0.32;
           y = THREE.MathUtils.lerp(yTopAtAngle, yWaist, tb);
           [zc, rx, rz] = sampleFemaleCrossSection(y);
-          const bustBump = 0.020 * Math.exp(-Math.pow((y - 1.295) / 0.082, 2)) * Math.max(0, cosA);
-          rz += bustBump;
+          const bustBump = 0.020 * Math.exp(-Math.pow((y - 1.292) / 0.082, 2)) * Math.max(0, cosA);
+          // Subtle horizontal draped satin folds across strapless 05 & cowl 07 bust
+          const bustDrape = (ref === '05' || ref === '07')
+            ? 0.004 * Math.sin(tb * Math.PI * 5.0) * Math.max(0, cosA)
+            : 0;
+          rz += bustBump + bustDrape;
         } else {
           const ts = (vNorm - 0.32) / 0.68;
           y = THREE.MathUtils.lerp(yWaist, yBot, ts);
           const [zcWaist, rxWaist, rzWaist] = sampleFemaleCrossSection(Math.max(0.93, y));
           zc = zcWaist;
 
-          const drape = Math.sin(angle * (pleats - 2) - ts * 1.1) * 0.28;
-          const fold =
-            amplitude *
-            Math.pow(ts, fall) *
-            (Math.cos(angle * pleats + drape + ts * 1.6) + 0.35 * Math.sin(angle * (pleats + 4) - ts * 2.5));
+          let fold: number;
+          if (ref === '03') {
+            // Sculptural Mikado satin architectural box pleats radiating smoothly from cinched waist
+            const boxWave = Math.cos(angle * pleats);
+            const sharpBox = Math.sign(boxWave) * Math.pow(Math.abs(boxWave), 0.75);
+            fold = amplitude * Math.pow(ts, fall) * (0.72 * sharpBox + 0.28 * Math.cos(angle * (pleats * 2)));
+          } else {
+            const drape = Math.sin(angle * (pleats - 2) - ts * 1.1) * 0.26;
+            fold =
+              amplitude *
+              Math.pow(ts, fall) *
+              (Math.cos(angle * pleats + drape + ts * 1.4) + 0.32 * Math.sin(angle * (pleats + 4) - ts * 2.2));
+          }
           const isMermaid = look.cut === 'mermaid';
           const isColumn = look.cut === 'column';
           const kneePinch = isMermaid
-            ? THREE.MathUtils.smoothstep(ts, 0.22, 0.56) * (1 - 0.55 * THREE.MathUtils.smoothstep(ts, 0.62, 1.0))
+            ? THREE.MathUtils.smoothstep(ts, 0.20, 0.56) * (1 - 0.58 * THREE.MathUtils.smoothstep(ts, 0.62, 1.0))
             : isColumn
-              ? THREE.MathUtils.smoothstep(ts, 0.22, 0.65) * 0.45
+              ? THREE.MathUtils.smoothstep(ts, 0.20, 0.62) * 0.48
               : 0;
-          const taperRx = THREE.MathUtils.lerp(rxWaist, 0.128, kneePinch);
-          const taperRz = THREE.MathUtils.lerp(rzWaist, 0.106, kneePinch);
-          const flareStart = isMermaid ? Math.max(0, (ts - 0.50) / 0.50) : ts;
-          const flare = Math.max(0, profile.hem - 0.160) * Math.pow(flareStart, isMermaid ? 1.85 : profile.flare);
+          const taperRx = THREE.MathUtils.lerp(rxWaist, 0.126, kneePinch);
+          const taperRz = THREE.MathUtils.lerp(rzWaist, 0.104, kneePinch);
+          const flareStart = isMermaid ? Math.max(0, (ts - 0.48) / 0.52) : isColumn ? Math.max(0, (ts - 0.42) / 0.58) : ts;
+          const flare = Math.max(0, profile.hem - 0.160) * Math.pow(flareStart, isMermaid ? 1.80 : profile.flare);
 
           rx = taperRx + flare + fold;
           rz = taperRz + flare * 0.88 + fold;
@@ -635,8 +661,8 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
 
         const tsTrain = vNorm > 0.32 ? (vNorm - 0.32) / 0.68 : 0;
         const sweep = 0.85 + 0.15 * Math.sin(angle * 3 + 0.6);
-        const train = profile.train * Math.pow(tsTrain, 3.8) * Math.pow(Math.max(0, -cosA), 2) * sweep;
-        const hemLift = Math.sin(angle * pleats + 1.8) * amplitude * 0.20 * tsTrain * tsTrain;
+        const train = profile.train * Math.pow(tsTrain, 3.2) * Math.pow(Math.max(0, -cosA), 1.8) * sweep;
+        const hemLift = Math.sin(angle * pleats + 1.8) * amplitude * 0.16 * tsTrain * tsTrain;
 
         const px = sinA * rx;
         const pz = zc + cosA * rz - train;
@@ -657,28 +683,40 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
     vBase += (rows + 1) * (halfCols + 1);
   }
 
-  // Sculpted off-shoulder folded satin sweetheart cuff for '03' Vương miện ngà
+  // Architectural FLAT-FOLDED off-shoulder satin bardot cuff for '03' Vương miện ngà (replaces lumpy tube; weighted cleanly to arms + spine2!)
   if (ref === '03') {
-    const bRows = 10;
-    const bCols = 52;
+    const bRows = 12;
+    const bCols = 56;
     for (let r = 0; r <= bRows; r++) {
-      const tb = r / bRows;
-      const arch = Math.sin(tb * Math.PI);
-      const yBand = THREE.MathUtils.lerp(1.370, 1.298, tb);
+      const tb = r / bRows; // 0 crisp top folded edge -> 1 clean lower edge tucking into bodice
+      // Flat architectural silk fold: sharp crisp top fold + subtle flat outward flare
+      const foldOut = Math.sin(Math.pow(tb, 0.72) * Math.PI) * 0.006 + (1 - tb) * 0.004;
+      const yBand = THREE.MathUtils.lerp(1.362, 1.288, tb);
       for (let c = 0; c <= bCols; c++) {
         const u = c / bCols;
         const ang = u * Math.PI * 2;
         const cosA = Math.cos(ang);
+        const sinA = Math.sin(ang);
         const frontW = Math.max(0, cosA);
-        // Graceful folded sweetheart V dip at center chest & soft drape around outer arms
-        const dip = -0.056 * Math.pow(frontW, 1.8) - 0.014 * Math.pow(Math.abs(Math.sin(ang)), 2.2);
-        const armWrap = 0.044 * Math.pow(Math.abs(Math.sin(ang)), 1.5);
-        const px = Math.sin(ang) * (0.162 + armWrap + 0.010 * arch);
-        const pz = -0.018 + cosA * (0.122 + 0.014 * arch);
+        const sideW = Math.abs(sinA);
+        // Clean sweetheart V dip at center chest & flat tailored band over outer upper arms
+        const dip = -0.056 * Math.pow(frontW, 2.2) - 0.010 * Math.pow(sideW, 2.0);
+        const armWrap = 0.048 * Math.pow(sideW, 1.65);
+        const px = sinA * (0.158 + armWrap + foldOut);
+        const pz = -0.016 + cosA * (0.126 + foldOut * 1.2);
         const py = yBand + dip;
         positions.push(px, py, pz);
-        uvs.push(0.25 + Math.sin(ang) * 0.20, 0.94 - tb * 0.06);
-        pushSkinWeight(skinIndices, skinWeights, wMap, py, px, 'both');
+        uvs.push(0.25 + sinA * 0.20, 0.94 - tb * 0.05);
+
+        // Smooth arm-aware weighting so off-shoulder cuff tracks upper arm movement cleanly
+        const armMix = smoothstepNum(0.52, 0.92, sideW);
+        const armBone = sinA >= 0 ? wMap.upperArmL : wMap.upperArmR;
+        const clavBone = sinA >= 0 ? wMap.clavicleL : wMap.clavicleR;
+        pushTop4Weights(skinIndices, skinWeights, [
+          [wMap.spine2, 1 - armMix * 0.68],
+          [clavBone, armMix * 0.28],
+          [armBone, armMix * 0.40],
+        ]);
         if (r < bRows && c < bCols) {
           const a = vBase + r * (bCols + 1) + c;
           const b = a + bCols + 1;
@@ -689,23 +727,24 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
     vBase += (bRows + 1) * (bCols + 1);
   }
 
-  // Delicate shoulder straps for 07 (spaghetti straps) & 08 (beaded champagne straps)
+  // Delicate straps for 07 (spaghetti straps) & 08 (thin champagne beaded straps) — 05 is 100% STRAPLESS!
   if (ref === '07' || ref === '08') {
-    const strapW = ref === '08' ? 0.015 : 0.008;
-    const segs = 12;
+    const strapW = ref === '08' ? 0.013 : 0.0065;
+    const segs = 14;
     for (const side of [-1, 1]) {
       const sBase = vBase;
       for (let r = 0; r <= segs; r++) {
         const t = r / segs;
         const archY = Math.sin(t * Math.PI);
-        const py = THREE.MathUtils.lerp(1.360, 1.370, t) + archY * 0.072;
-        const cx = side * THREE.MathUtils.lerp(0.088, 0.112, archY);
-        const pz = THREE.MathUtils.lerp(0.080, -0.105, t);
+        const py = THREE.MathUtils.lerp(1.356, 1.366, t) + archY * 0.072;
+        const cx = side * THREE.MathUtils.lerp(0.088, 0.114, archY);
+        const pz = THREE.MathUtils.lerp(0.084, -0.104, t);
         for (const edge of [-1, 1]) {
           const px = cx + edge * strapW;
           positions.push(px, py, pz);
           uvs.push(0.25, 0.85 - t * 0.10);
-          pushSkinWeight(skinIndices, skinWeights, wMap, py, px, 'both');
+          const clavBone = side > 0 ? wMap.clavicleL : wMap.clavicleR;
+          pushTop4Weights(skinIndices, skinWeights, [[wMap.spine2, 1 - archY * 0.45], [clavBone, archY * 0.45]]);
         }
         if (r < segs) {
           const a = sBase + r * 2;
@@ -727,8 +766,101 @@ function buildGownGeometry(look: WeddingWardrobePerson, wMap: BoneWeightIndex): 
 }
 
 /**
- * Crisp 3D SkinnedMesh curved satin shawl lapels + breast pocket trim for Groom Tuxedos (03, 08, 10).
- * Hugs business_male_02's exact measured front chest contour cleanly without UV texture distortion.
+ * Real sculpted folded satin shoulder bow + two cascading ribbon streamers for Look 10 (Tiệc cưới sang trọng).
+ * Replaces spheres with crisp extruded folded silk ribbons curving naturally off her right shoulder.
+ */
+function buildShoulderBowGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vBase = 0;
+
+  const addRibbonCurve = (pts: THREE.Vector3[], widthStart: number, widthMid: number, widthEnd: number, segs = 16) => {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const cols = 4;
+    for (let r = 0; r <= segs; r++) {
+      const t = r / segs;
+      const p = curve.getPoint(t);
+      const tang = curve.getTangent(t).normalize();
+      const side = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 0, 1));
+      if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+      side.normalize();
+      const norm = new THREE.Vector3().crossVectors(side, tang).normalize();
+      const hw = t < 0.5
+        ? THREE.MathUtils.lerp(widthStart, widthMid, t * 2)
+        : THREE.MathUtils.lerp(widthMid, widthEnd, (t - 0.5) * 2);
+      for (let c = 0; c <= cols; c++) {
+        const u = c / cols;
+        const s = (u - 0.5) * 2;
+        const arch = (1 - s * s) * 0.0055;
+        positions.push(
+          p.x + side.x * s * hw + norm.x * arch,
+          p.y + side.y * s * hw + norm.y * arch,
+          p.z + side.z * s * hw + norm.z * arch,
+        );
+        uvs.push(u, t);
+        if (r < segs && c < cols) {
+          const a = vBase + r * (cols + 1) + c;
+          const b = a + cols + 1;
+          indices.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+    }
+    vBase += (segs + 1) * (cols + 1);
+  };
+
+  // Left arched folded silk bow loop
+  addRibbonCurve([
+    new THREE.Vector3(0, 0, 0.004),
+    new THREE.Vector3(-0.032, 0.022, 0.024),
+    new THREE.Vector3(-0.056, 0.012, 0.006),
+    new THREE.Vector3(-0.034, -0.008, -0.012),
+    new THREE.Vector3(0, -0.003, -0.004),
+  ], 0.010, 0.024, 0.010, 18);
+
+  // Right arched folded silk bow loop
+  addRibbonCurve([
+    new THREE.Vector3(0, 0, 0.004),
+    new THREE.Vector3(0.030, 0.026, 0.022),
+    new THREE.Vector3(0.052, 0.016, 0.002),
+    new THREE.Vector3(0.028, -0.006, -0.012),
+    new THREE.Vector3(0, -0.003, -0.004),
+  ], 0.010, 0.023, 0.010, 18);
+
+  // Center knotted silk wrap band
+  addRibbonCurve([
+    new THREE.Vector3(-0.008, -0.014, -0.008),
+    new THREE.Vector3(0, 0.004, 0.016),
+    new THREE.Vector3(0.008, 0.014, -0.008),
+  ], 0.012, 0.014, 0.012, 10);
+
+  // Flowing front silk ribbon streamer cascading gently over right upper arm
+  addRibbonCurve([
+    new THREE.Vector3(-0.006, -0.004, 0.006),
+    new THREE.Vector3(-0.024, -0.055, 0.016),
+    new THREE.Vector3(-0.038, -0.128, 0.008),
+    new THREE.Vector3(-0.044, -0.205, -0.006),
+  ], 0.011, 0.020, 0.026, 16);
+
+  // Second trailing silk ribbon streamer draping gracefully down right side/back
+  addRibbonCurve([
+    new THREE.Vector3(0.006, -0.006, -0.004),
+    new THREE.Vector3(-0.010, -0.068, -0.022),
+    new THREE.Vector3(-0.022, -0.155, -0.036),
+    new THREE.Vector3(-0.028, -0.245, -0.045),
+  ], 0.011, 0.022, 0.028, 16);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Razor-smooth analytical 3D SkinnedMesh curved black satin shawl lapels for Tuxedo Grooms (03, 08, 10).
+ * Hugs business_male_02's smooth front jacket chest plane seamlessly from collar down to the single button.
  */
 function buildTuxedoLapelGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
   const positions: number[] = [];
@@ -737,19 +869,19 @@ function buildTuxedoLapelGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
   const skinWeights: number[] = [];
   let vBase = 0;
 
-  // Control points along shawl lapel V from neck collar down to tuxedo button: [y, innerX, outerX, frontZ]
+  // Smooth measured shawl lapel curve tapering seamlessly into shirt collar: [y, innerX, outerX, frontZ]
   const pts: Array<[number, number, number, number]> = [
-    [1.512, 0.056, 0.078, 0.062],
-    [1.475, 0.046, 0.088, 0.082],
-    [1.435, 0.040, 0.094, 0.112],
-    [1.385, 0.032, 0.090, 0.128],
-    [1.335, 0.020, 0.072, 0.141],
-    [1.285, 0.008, 0.046, 0.144],
-    [1.242, 0.000, 0.018, 0.144],
+    [1.498, 0.052, 0.064, 0.066],
+    [1.472, 0.046, 0.082, 0.085],
+    [1.435, 0.040, 0.092, 0.114],
+    [1.385, 0.032, 0.088, 0.130],
+    [1.335, 0.020, 0.072, 0.142],
+    [1.285, 0.008, 0.046, 0.145],
+    [1.240, 0.000, 0.016, 0.145],
   ];
 
-  const rows = 20;
-  const cols = 6;
+  const rows = 24;
+  const cols = 7;
   const sampleRow = (t: number): [number, number, number, number] => {
     const f = t * (pts.length - 1);
     const i = Math.min(pts.length - 2, Math.floor(f));
@@ -768,10 +900,9 @@ function buildTuxedoLapelGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
       const t = r / rows;
       const [y, xIn, xOut, zBase] = sampleRow(t);
       for (let c = 0; c <= cols; c++) {
-        const u = c / cols; // 0 inner V edge -> 1 outer curved shawl roll
+        const u = c / cols;
         const x = side * THREE.MathUtils.lerp(xIn, xOut, u);
-        // Gentle curved satin roll proud of chest (+6mm center of lapel, curving slightly back at outer roll)
-        const roll = Math.sin(u * Math.PI) * 0.007 - u * u * 0.010;
+        const roll = Math.sin(u * Math.PI) * 0.0065 - u * u * 0.010;
         const z = zBase + roll;
         positions.push(x, y, z);
         pushSkinWeight(skinIndices, skinWeights, wMap, y, x, 'both');
@@ -786,26 +917,6 @@ function buildTuxedoLapelGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
     vBase += (rows + 1) * (cols + 1);
   }
 
-  // Sleek matching satin pocket square wedge on groom's left breast (x in [0.068..0.106], y ~ 1.355)
-  const pCols = 4;
-  const pRows = 2;
-  for (let r = 0; r <= pRows; r++) {
-    const tr = r / pRows;
-    for (let c = 0; c <= pCols; c++) {
-      const tc = c / pCols;
-      const x = THREE.MathUtils.lerp(0.068, 0.108, tc);
-      const y = THREE.MathUtils.lerp(1.368, 1.352, tr) + (1 - tr) * Math.sin(tc * Math.PI) * 0.008;
-      const z = 0.129 - tc * 0.014 + (1 - tr) * 0.004;
-      positions.push(x, y, z);
-      pushSkinWeight(skinIndices, skinWeights, wMap, y, x, 'both');
-      if (r < pRows && c < pCols) {
-        const a = vBase + r * (pCols + 1) + c;
-        const b = a + pCols + 1;
-        indices.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
-  }
-
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
@@ -815,22 +926,113 @@ function buildTuxedoLapelGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
   return geo;
 }
 
-/** Sculpted plush traditional Vietnamese mấn (compact snug halo seated cleanly on top of crown). */
+/** Single crisp folded white silk breast pocket square for formal grooms (03, 05, 08). */
+function buildPocketSquareGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const skinIndices: number[] = [];
+  const skinWeights: number[] = [];
+  const pCols = 6;
+  const pRows = 3;
+  for (let r = 0; r <= pRows; r++) {
+    const tr = r / pRows;
+    for (let c = 0; c <= pCols; c++) {
+      const tc = c / pCols;
+      const x = THREE.MathUtils.lerp(0.068, 0.104, tc);
+      const peak = (1 - tr) * (0.007 * Math.sin(tc * Math.PI));
+      const y = THREE.MathUtils.lerp(1.365, 1.352, tr) + peak;
+      const z = 0.129 - tc * 0.014 + (1 - tr) * 0.0035;
+      positions.push(x, y, z);
+      pushSkinWeight(skinIndices, skinWeights, wMap, y, x, 'both');
+      if (r < pRows && c < pCols) {
+        const a = r * (pCols + 1) + c;
+        const b = a + pCols + 1;
+        indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Crisp origami-pinched butterfly silk bow tie (03, 08, 10 tuxedos). */
+function buildSculptedBowTieGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  let vBase = 0;
+
+  const cols = 14;
+  const rows = 8;
+  for (const side of [-1, 1]) {
+    for (let r = 0; r <= rows; r++) {
+      const v = r / rows;
+      const sv = (v - 0.5) * 2;
+      for (let c = 0; c <= cols; c++) {
+        const u = c / cols;
+        const x = side * (0.005 + u * 0.048);
+        const halfH = THREE.MathUtils.lerp(0.0065, 0.021, Math.pow(u, 0.65)) * (1 - 0.14 * Math.pow(u, 4));
+        const y = sv * halfH;
+        const pinch = Math.sin(u * Math.PI) * 0.008 * (1 - sv * sv * 0.45);
+        const pleat = Math.cos(sv * Math.PI * 2) * 0.0018 * (1 - u * 0.5);
+        const z = pinch + pleat - u * u * 0.006;
+        positions.push(x, y, z);
+        if (r < rows && c < cols) {
+          const a = vBase + r * (cols + 1) + c;
+          const b = a + cols + 1;
+          if (side === 1) indices.push(a, b, a + 1, a + 1, b, b + 1);
+          else indices.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+      }
+    }
+    vBase += (rows + 1) * (cols + 1);
+  }
+  const kRows = 6;
+  const kCols = 6;
+  for (let r = 0; r <= kRows; r++) {
+    const v = r / kRows;
+    const sv = (v - 0.5) * 2;
+    for (let c = 0; c <= kCols; c++) {
+      const u = c / kCols;
+      const su = (u - 0.5) * 2;
+      const x = su * 0.0085;
+      const y = sv * 0.0095;
+      const z = 0.0065 + (1 - su * su) * 0.004 + (1 - sv * sv) * 0.002;
+      positions.push(x, y, z);
+      if (r < kRows && c < kCols) {
+        const a = vBase + r * (kCols + 1) + c;
+        const b = a + kCols + 1;
+        indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Sculpted plush traditional Vietnamese mấn (01 full lush crimson velvet halo, 09 sleek padded blush silk). */
 function buildPlushManGeometry(slim = false): THREE.BufferGeometry {
-  const segU = 40;
-  const segV = 16;
+  const segU = 44;
+  const segV = 18;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= segU; i++) {
     const u = i / segU;
-    // Compact arch stopping cleanly above ears (-0.52 PI .. +0.52 PI)
-    const phi = THREE.MathUtils.lerp(-Math.PI * 0.52, Math.PI * 0.52, u);
-    const crownFullness = Math.cos(phi * 0.85);
-    const majorR = (slim ? 0.084 : 0.090) + (slim ? 0.005 : 0.009) * crownFullness;
-    const tubeH = (slim ? 0.016 : 0.024) + (slim ? 0.006 : 0.012) * crownFullness;
-    const tubeD = (slim ? 0.014 : 0.018) + (slim ? 0.004 : 0.008) * crownFullness;
+    const phi = THREE.MathUtils.lerp(-Math.PI * (slim ? 0.52 : 0.55), Math.PI * (slim ? 0.52 : 0.55), u);
+    const crownFullness = Math.cos(phi * 0.82);
+    const majorR = (slim ? 0.085 : 0.095) + (slim ? 0.005 : 0.010) * crownFullness;
+    const tubeH = (slim ? 0.017 : 0.028) + (slim ? 0.006 : 0.013) * crownFullness;
+    const tubeD = (slim ? 0.014 : 0.020) + (slim ? 0.004 : 0.009) * crownFullness;
 
     const cx = Math.sin(phi) * majorR;
     const cy = Math.cos(phi) * majorR * 0.92;
@@ -840,13 +1042,13 @@ function buildPlushManGeometry(slim = false): THREE.BufferGeometry {
       const theta = v * Math.PI * 2;
       const radial = Math.cos(theta) * tubeH;
       const depth = Math.sin(theta) * tubeD;
-      const pleat = 0.0014 * Math.sin(theta * 5);
+      const pleat = 0.0014 * Math.sin(theta * 6);
 
-      const px = cx + Math.sin(phi) * (radial + pleat);
-      const py = cy + Math.cos(phi) * (radial + pleat);
-      const pz = depth;
-
-      positions.push(px, py, pz);
+      positions.push(
+        cx + Math.sin(phi) * (radial + pleat),
+        cy + Math.cos(phi) * (radial + pleat),
+        depth,
+      );
       uvs.push(0.55 + u * 0.40, 0.20 + v * 0.60);
 
       if (i < segU && j < segV) {
@@ -865,19 +1067,21 @@ function buildPlushManGeometry(slim = false): THREE.BufferGeometry {
   return geo;
 }
 
+/** Floor-length cathedral sheer tulle bridal veil matching 03.webp's iconic cascading floor veil. */
 function veilDrape() {
-  const columns = 32;
-  const rows = 22;
+  const columns = 36;
+  const rows = 28;
   const positions: number[] = [];
   const indices: number[] = [];
   for (let row = 0; row <= rows; row++) {
     const t = row / rows;
-    const width = 0.075 + 0.30 * Math.pow(t, 0.77);
+    const width = 0.075 + 0.44 * Math.pow(t, 0.72);
     for (let column = 0; column <= columns; column++) {
       const u = (column * 2) / columns - 1;
-      const pleat = Math.sin(u * 20 - t * 1.6) * 0.012 * t;
-      const drop = t * (1.16 - 0.18 * u * u);
-      positions.push(u * width, 0.13 - drop + 0.010 * Math.sin(u * 10) * t, -0.078 - 0.21 * t * t - 0.045 * (1 - u * u) + pleat);
+      const pleat = Math.sin(u * 22 - t * 1.8) * 0.014 * t;
+      const drop = t * (1.56 - 0.16 * u * u);
+      const backSweep = -0.078 - 0.34 * Math.pow(t, 1.65) - 0.055 * (1 - u * u) + pleat;
+      positions.push(u * width, 0.135 - drop + 0.010 * Math.sin(u * 10) * t, backSweep);
       if (row < rows && column < columns) {
         const a = row * (columns + 1) + column;
         const b = a + columns + 1;
@@ -912,7 +1116,8 @@ export function WeddingGarments({
   const bow = useRef<THREE.Group>(null);
   const shoulderAttach = useRef<THREE.Group>(null);
   const isAoDai = look.cut === 'ao-dai';
-  const bowTie = look.cut === 'suit' && ['03', '08', '10'].includes(look.reference);
+  const bowTie = usesWeddingBowTie(look);
+  const hasPocketSquare = look.cut === 'suit' && ['03', '05', '08'].includes(look.reference);
   const role = look.body === 'f' ? 'bride' : 'groom';
 
   const skeletonInfo = useMemo(() => {
@@ -943,7 +1148,6 @@ export function WeddingGarments({
     );
     const wMap = resolveBoneMap(customSkeleton);
 
-    // Exact upright rest-pose unit quaternion of Bip01_Head via decompose() (handles 0.01 Rocketbox scale cleanly!)
     const headRestLocalQuat = new THREE.Quaternion();
     if (wMap.head >= 0 && inverses[wMap.head]) {
       const mHeadRest = inverses[wMap.head].clone().invert();
@@ -959,107 +1163,133 @@ export function WeddingGarments({
   const parts = useMemo(() => {
     if (!skeletonInfo) return null;
     const { customSkeleton, wMap, inverses } = skeletonInfo;
-
-    if (look.cut === 'suit') {
-      if (!bowTie) return null;
-      // Crisp 3D SkinnedMesh glossy black satin shawl lapels + pocket square for tuxedos (03, 08, 10)
-      const lapelGeo = buildTuxedoLapelGeometry(wMap);
-      const lapelMat = new THREE.MeshPhysicalMaterial({
-        color: '#15151a',
-        roughness: 0.34,
-        metalness: 0.04,
-        sheen: 0.45,
-        sheenColor: new THREE.Color('#3b3b44'),
-        sheenRoughness: 0.42,
-        envMapIntensity: 0.55,
-        side: THREE.DoubleSide,
-      });
-      const lapelMesh = new THREE.SkinnedMesh(lapelGeo, lapelMat);
-      lapelMesh.bindMode = THREE.AttachedBindMode;
-      lapelMesh.bind(customSkeleton, new THREE.Matrix4());
-      lapelMesh.castShadow = castShadow;
-      lapelMesh.receiveShadow = true;
-      lapelMesh.frustumCulled = false;
-      return {
-        meshes: [lapelMesh],
-        geometries: [lapelGeo],
-        materials: [lapelMat],
-        garmentMap: null as THREE.Texture | null,
-        plushMan: null as THREE.BufferGeometry | null,
-        veil: null as THREE.BufferGeometry | null,
-      };
-    }
-
-    const garmentUrl = `/assets/wedding-couple/${look.reference}-${role}-garment.webp?v=${WEDDING_GARMENT_VERSION}`;
-    const garmentMap = loadGarmentTexture(garmentUrl, false);
-    const isSatin = look.reference === '03' || look.reference === '05' || look.reference === '10';
-
-    // Authentic matte-silk / brocade / satin PBR (NO shiny plastic glare spots!)
-    const mainMat = new THREE.MeshPhysicalMaterial({
-      color: '#ffffff',
-      map: garmentMap,
-      normalMap: detailNormal('fabric'),
-      normalScale: FABRIC_NORMAL_SCALE,
-      roughness: isSatin ? 0.72 : 0.86,
-      metalness: 0.0,
-      sheen: isSatin ? 0.30 : 0.18,
-      sheenColor: new THREE.Color('#fff9f2'),
-      sheenRoughness: 0.78,
-      envMapIntensity: 0.36,
-      side: THREE.DoubleSide,
-    });
-
     const meshes: THREE.SkinnedMesh[] = [];
     const geometries: THREE.BufferGeometry[] = [];
-    const materials: THREE.Material[] = [mainMat];
+    const materials: THREE.Material[] = [];
 
-    const addSkinned = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+    const addSkinned = (geo: THREE.BufferGeometry, mat: THREE.Material, cast = castShadow) => {
       const sm = new THREE.SkinnedMesh(geo, mat);
       sm.bindMode = THREE.AttachedBindMode;
       sm.bind(customSkeleton, new THREE.Matrix4());
-      sm.castShadow = castShadow;
+      sm.castShadow = cast;
       sm.receiveShadow = true;
       sm.frustumCulled = false;
       geometries.push(geo);
       meshes.push(sm);
     };
 
+    // Groom Suits (03, 04, 05, 06, 07, 08, 10): razor-smooth 3D tuxedo shawl lapels, sculpted origami bow tie & crisp pocket square!
+    if (look.cut === 'suit') {
+      if (!bowTie && !hasPocketSquare) return null;
+      if (bowTie) {
+        const lapelGeo = buildTuxedoLapelGeometry(wMap);
+        const lapelMat = new THREE.MeshPhysicalMaterial({
+          color: '#121217',
+          roughness: 0.28,
+          metalness: 0.04,
+          sheen: 0.55,
+          sheenColor: new THREE.Color('#3b3b48'),
+          sheenRoughness: 0.36,
+          envMapIntensity: 0.60,
+          side: THREE.DoubleSide,
+        });
+        materials.push(lapelMat);
+        addSkinned(lapelGeo, lapelMat);
+      }
+
+      if (hasPocketSquare) {
+        const psGeo = buildPocketSquareGeometry(wMap);
+        const psMat = new THREE.MeshPhysicalMaterial({
+          color: '#faf8f4',
+          roughness: 0.55,
+          sheen: 0.35,
+          envMapIntensity: 0.45,
+          side: THREE.DoubleSide,
+        });
+        materials.push(psMat);
+        addSkinned(psGeo, psMat, false);
+      }
+
+      const bowTieGeo = bowTie ? buildSculptedBowTieGeometry() : null;
+      if (bowTieGeo) geometries.push(bowTieGeo);
+
+      return {
+        meshes,
+        geometries,
+        materials,
+        garmentMap: null as THREE.Texture | null,
+        normalMap: null as THREE.Texture | null,
+        plushMan: null as THREE.BufferGeometry | null,
+        veil: null as THREE.BufferGeometry | null,
+        shoulderBow: null as THREE.BufferGeometry | null,
+        bowTieGeo,
+      };
+    }
+
+    // Brides (01..10) & Groom Áo Dài (01, 02, 09)
+    const garmentUrl = `/assets/wedding-couple/${look.reference}-${role}-garment.webp?v=${WEDDING_GARMENT_VERSION}`;
+    const normalUrl = `/assets/wedding-couple/${look.reference}-${role}-garment-nrm.webp?v=${WEDDING_GARMENT_VERSION}`;
+    const garmentMap = loadGarmentTexture(garmentUrl, false, false);
+    const normalMap = loadGarmentTexture(normalUrl, false, true);
+    const hasCustomRough = look.body === 'f' && (look.reference === '01' || look.reference === '08');
+    const roughMap = hasCustomRough
+      ? loadGarmentTexture(`/assets/wedding-couple/${look.reference}-bride-garment-rough.webp?v=${WEDDING_GARMENT_VERSION}`, false, true)
+      : null;
+
+    const isSatin = look.body === 'f' && (look.reference === '03' || look.reference === '05' || look.reference === '10');
+    const isBeaded = look.body === 'f' && look.reference === '08';
+
+    const mainMat = new THREE.MeshPhysicalMaterial({
+      color: '#ffffff',
+      map: garmentMap,
+      normalMap,
+      normalScale: BAKED_NORMAL_SCALE,
+      roughnessMap: roughMap,
+      roughness: hasCustomRough ? 1.0 : isSatin ? 0.50 : 0.84,
+      metalness: isBeaded ? 0.14 : look.body === 'f' && look.reference === '01' ? 0.08 : 0.0,
+      sheen: isSatin ? 0.52 : 0.24,
+      sheenColor: new THREE.Color(isBeaded ? '#ffe8bf' : '#fff9f2'),
+      sheenRoughness: isSatin ? 0.52 : 0.76,
+      envMapIntensity: isSatin ? 0.54 : isBeaded ? 0.60 : 0.40,
+      side: THREE.DoubleSide,
+    });
+    materials.push(mainMat);
+
     if (isAoDai) {
       addSkinned(buildAoDaiGeometry(look, wMap, false), mainMat);
       addSkinned(buildAoDaiGeometry(look, wMap, true), mainMat);
 
-      // Welded 1-piece raglan sleeves matching exact torso brocade/embroidery & roughness!
       const sleeveUrl = `/assets/wedding-couple/${look.reference}-${role}-sleeve.webp?v=${WEDDING_GARMENT_VERSION}`;
       const sleeveMat = new THREE.MeshPhysicalMaterial({
         color: '#ffffff',
-        map: loadGarmentTexture(sleeveUrl, true),
+        map: loadGarmentTexture(sleeveUrl, true, false),
         normalMap: detailNormal('fabric'),
         normalScale: FABRIC_NORMAL_SCALE,
-        roughness: 0.86,
+        roughness: 0.84,
         metalness: 0.0,
-        sheen: 0.18,
+        sheen: 0.22,
         sheenColor: new THREE.Color('#fff9f2'),
-        sheenRoughness: 0.78,
-        envMapIntensity: 0.36,
+        sheenRoughness: 0.76,
+        envMapIntensity: 0.40,
         side: THREE.DoubleSide,
       });
       materials.push(sleeveMat);
-      addSkinned(buildRaglanSleevesGeometry(look, wMap, inverses, false), sleeveMat);
+      addSkinned(buildRaglanSleevesGeometry(look, wMap, inverses, 'aodai'), sleeveMat);
 
       if (look.body === 'f') {
         const pantsMat = new THREE.MeshPhysicalMaterial({
-          color: '#f4efe6',
+          color: '#f6f1e8',
           normalMap: detailNormal('fabric'),
-          normalScale: new THREE.Vector2(0.06, 0.06),
-          roughness: 0.78,
-          sheen: 0.25,
+          normalScale: new THREE.Vector2(0.08, 0.08),
+          roughness: 0.68,
+          sheen: 0.36,
           sheenColor: new THREE.Color('#fffdf8'),
-          envMapIntensity: 0.36,
+          envMapIntensity: 0.42,
           side: THREE.DoubleSide,
         });
         const shoeMat = new THREE.MeshStandardMaterial({
           color: look.reference === '01' ? '#9e1925' : '#f2ebe0',
-          roughness: 0.42,
+          roughness: 0.36,
         });
         materials.push(pantsMat, shoeMat);
         addSkinned(buildAoDaiTrousersGeometry(wMap), pantsMat);
@@ -1068,28 +1298,29 @@ export function WeddingGarments({
     } else {
       addSkinned(buildGownGeometry(look, wMap), mainMat);
 
-      // Look 04 (Chantilly Lace long sleeves) & Look 06 (Blush floral flutter sleeves)
+      // Look 04 (True RGBA Sheer Chantilly Lace sleeves over bare skin) & Look 06 (True RGBA Sheer Blush Floral Tulle flutter sleeves)
       if (look.body === 'f' && (look.reference === '04' || look.reference === '06')) {
         const isFlutter = look.reference === '06';
         const sleeveUrl = `/assets/wedding-couple/${look.reference}-bride-sleeve.webp?v=${WEDDING_GARMENT_VERSION}`;
         const sleeveMat = new THREE.MeshPhysicalMaterial({
           color: '#ffffff',
-          map: loadGarmentTexture(sleeveUrl, true),
+          map: loadGarmentTexture(sleeveUrl, true, false),
           normalMap: detailNormal('fabric'),
-          normalScale: FABRIC_NORMAL_SCALE,
-          roughness: 0.86,
-          sheen: 0.20,
+          normalScale: new THREE.Vector2(0.14, 0.14),
+          roughness: 0.84,
+          sheen: 0.26,
           sheenColor: new THREE.Color('#fff9f4'),
-          envMapIntensity: 0.36,
-          transparent: isFlutter,
-          opacity: isFlutter ? 0.90 : 1.0,
+          envMapIntensity: 0.40,
+          transparent: true,
+          alphaTest: 0.03,
+          depthWrite: false,
           side: THREE.DoubleSide,
         });
         materials.push(sleeveMat);
-        addSkinned(buildRaglanSleevesGeometry(look, wMap, inverses, isFlutter), sleeveMat);
+        addSkinned(buildRaglanSleevesGeometry(look, wMap, inverses, isFlutter ? 'flutter' : 'sheer-lace'), sleeveMat, false);
       }
 
-      const shoeMat = new THREE.MeshStandardMaterial({ color: '#f3ece0', roughness: 0.40 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: '#f3ece0', roughness: 0.38 });
       materials.push(shoeMat);
       addSkinned(buildBridalShoesGeometry(wMap, true), shoeMat);
     }
@@ -1102,8 +1333,21 @@ export function WeddingGarments({
     const veil = look.veil ? veilDrape() : null;
     if (veil) geometries.push(veil);
 
-    return { meshes, geometries, materials, garmentMap, plushMan, veil };
-  }, [bowTie, castShadow, isAoDai, look, role, skeletonInfo]);
+    const shoulderBow = look.reference === '10' && look.body === 'f' ? buildShoulderBowGeometry() : null;
+    if (shoulderBow) geometries.push(shoulderBow);
+
+    return {
+      meshes,
+      geometries,
+      materials,
+      garmentMap,
+      normalMap,
+      plushMan,
+      veil,
+      shoulderBow,
+      bowTieGeo: null as THREE.BufferGeometry | null,
+    };
+  }, [bowTie, castShadow, hasPocketSquare, isAoDai, look, role, skeletonInfo]);
 
   useEffect(() => () => {
     if (skeletonInfo) {
@@ -1178,7 +1422,7 @@ export function WeddingGarments({
     if (bowTie && bow.current && bones.neck) {
       bones.neck.getWorldPosition(v);
       root.current.worldToLocal(v);
-      bow.current.position.set(v.x, v.y - 0.036, v.z + 0.082);
+      bow.current.position.set(v.x, v.y - 0.033, v.z + 0.080);
     }
     if (bones.head && head.current && skeletonInfo) {
       bones.head.getWorldPosition(v);
@@ -1186,7 +1430,6 @@ export function WeddingGarments({
       bones.head.getWorldQuaternion(qHead);
       root.current.getWorldQuaternion(qRoot);
       qRootInv.copy(qRoot).invert();
-      // Delta rotation relative to exact upright idle t=0 head orientation (eliminates sideways lean)
       head.current.quaternion
         .copy(qRootInv)
         .multiply(qHead)
@@ -1195,38 +1438,34 @@ export function WeddingGarments({
     if (look.reference === '10' && look.body === 'f' && shoulderAttach.current && bones.clavicleR && bones.upperArmR) {
       bones.clavicleR.getWorldPosition(v);
       bones.upperArmR.getWorldPosition(v2);
-      v.lerp(v2, 0.72);
+      v.lerp(v2, 0.65);
       root.current.worldToLocal(v);
-      shoulderAttach.current.position.set(v.x - 0.015, v.y + 0.048, v.z + 0.025);
+      shoulderAttach.current.position.set(v.x + 0.004, v.y + 0.030, v.z + 0.010);
     }
   });
 
-  if (bowTie) {
+  if (!parts) return null;
+
+  if (look.cut === 'suit') {
     return (
       <group ref={root}>
-        {parts?.meshes.map((mesh, i) => (
+        {parts.meshes.map((mesh, i) => (
           <primitive key={i} object={mesh} />
         ))}
-        <group ref={bow}>
-          {[-1, 1].map((side) => (
-            <mesh key={side} position={[0.032 * side, 0, 0]} rotation={[0, 0, -0.22 * side]} scale={[0.035, 0.017, 0.011]}>
-              <sphereGeometry args={[1, 14, 10]} />
-              <meshStandardMaterial color="#16151a" roughness={0.42} />
+        {bowTie && parts.bowTieGeo && (
+          <group ref={bow}>
+            <mesh geometry={parts.bowTieGeo} castShadow={false}>
+              <meshPhysicalMaterial color="#131318" roughness={0.30} sheen={0.55} sheenColor="#3c3c48" envMapIntensity={0.60} side={THREE.DoubleSide} />
             </mesh>
-          ))}
-          <mesh scale={[0.013, 0.013, 0.012]}>
-            <sphereGeometry args={[1, 12, 8]} />
-            <meshStandardMaterial color="#16151a" roughness={0.42} />
-          </mesh>
-        </group>
+          </group>
+        )}
       </group>
     );
   }
 
-  if (!parts) return null;
-
   const hasBrideMan = Boolean(parts.plushMan);
   const hasGroomKhan = isAoDai && look.body === 'm';
+  const hasHeadProps = hasBrideMan || hasGroomKhan || look.reference === '02' || look.reference === '06' || Boolean(parts.veil);
 
   return (
     <group ref={root}>
@@ -1234,74 +1473,95 @@ export function WeddingGarments({
         <primitive key={i} object={mesh} />
       ))}
 
-      {look.reference === '10' && look.body === 'f' && (
-        <group ref={shoulderAttach} position={[-0.145, 1.40, 0.01]} rotation={[0.14, 0.25, 0.32]}>
-          {[-1, 1].map((side) => (
-            <mesh key={side} position={[side * 0.042, side * 0.010, -0.004]} rotation={[0, side * 0.22, side * 0.24]} scale={[0.048, 0.024, 0.016]}>
-              <sphereGeometry args={[1, 16, 12]} />
-              <meshPhysicalMaterial color={look.fabric} roughness={0.72} sheen={0.30} sheenColor={look.accent} />
-            </mesh>
-          ))}
-          <mesh scale={[0.016, 0.020, 0.020]}>
-            <sphereGeometry args={[1, 12, 10]} />
-            <meshPhysicalMaterial color={look.fabric} roughness={0.72} />
+      {/* Sculpted folded silk ribbon bow + streaming sash tails on bride's right shoulder (Look 10) */}
+      {parts.shoulderBow && (
+        <group ref={shoulderAttach} position={[-0.140, 1.40, 0.01]} rotation={[0.08, 0.22, 0.20]}>
+          <mesh geometry={parts.shoulderBow} castShadow={castShadow}>
+            <meshPhysicalMaterial
+              color={look.fabric}
+              roughness={0.48}
+              sheen={0.52}
+              sheenColor={look.accent}
+              envMapIntensity={0.55}
+              side={THREE.DoubleSide}
+            />
           </mesh>
         </group>
       )}
 
-      {(hasBrideMan || hasGroomKhan || look.reference === '02' || parts.veil) && (
+      {hasHeadProps && (
         <group ref={head} position={[0, 1.54, 0]}>
-          {/* Compact plush traditional Vietnamese Mấn seated snugly on crown (01 plush velvet, 09 sleek silk) */}
+          {/* Plush traditional Vietnamese Mấn (01 full crimson velvet halo, 09 padded blush silk over wavy hair) */}
           {hasBrideMan && parts.plushMan && (
-            <group position={[0, 0.128, 0.002]} rotation={[-0.24, 0, 0]} scale={[1.00, 0.98, 0.96]}>
+            <group position={[0, 0.130, 0.002]} rotation={[-0.24, 0, 0]} scale={[1.00, 0.99, 0.96]}>
               <mesh geometry={parts.plushMan} castShadow={castShadow}>
                 <meshPhysicalMaterial
                   color="#ffffff"
                   map={parts.garmentMap}
-                  roughness={0.86}
-                  sheen={0.22}
+                  normalMap={parts.normalMap}
+                  normalScale={new THREE.Vector2(0.45, 0.45)}
+                  roughness={0.82}
+                  sheen={0.28}
                   sheenColor={look.accent}
-                  envMapIntensity={0.35}
+                  envMapIntensity={0.40}
                 />
               </mesh>
             </group>
           )}
 
-          {/* Level, straight traditional Vietnamese Khăn Xếp wrapped snugly over forehead */}
+          {/* Level traditional Vietnamese Khăn Xếp wrapped snugly over groom forehead */}
           {hasGroomKhan && (
             <group position={[0, 0.146, 0.008]} rotation={[-0.06, 0, 0]} scale={[0.98, 1, 1.12]}>
               <mesh position={[0, 0.026, 0]} castShadow={castShadow}>
                 <cylinderGeometry args={[0.092, 0.095, 0.052, 32]} />
-                <meshStandardMaterial color={look.fabric} roughness={0.84} />
+                <meshPhysicalMaterial color={look.fabric} roughness={0.82} sheen={0.22} />
               </mesh>
               <mesh position={[0, 0.052, 0]} scale={[1, 0.28, 1]}>
                 <sphereGeometry args={[0.092, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                <meshStandardMaterial color={look.fabric} roughness={0.84} />
+                <meshPhysicalMaterial color={look.fabric} roughness={0.82} sheen={0.22} />
               </mesh>
               {GROOM_KHAN_RINGS.map((radius, i) => (
                 <mesh key={i} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.0085 * i, 0]} castShadow={castShadow}>
                   <torusGeometry args={[radius, 0.009, 8, 40]} />
-                  <meshStandardMaterial color={look.fabric} roughness={0.82} />
+                  <meshPhysicalMaterial color={look.fabric} roughness={0.80} sheen={0.25} />
                 </mesh>
               ))}
             </group>
           )}
 
+          {/* Luminous pearl hairpins nestled above Look 02 low chignon */}
           {look.reference === '02' && look.body === 'f' && (
-            <group position={[0, 0.04, -0.10]}>
-              {[-0.022, 0, 0.022].map((px, i) => (
-                <mesh key={i} position={[px, Math.abs(px) * 0.2, -Math.abs(px) * 0.25]}>
-                  <sphereGeometry args={[0.007, 10, 8]} />
-                  <meshStandardMaterial color="#f9f5ee" roughness={0.24} metalness={0.15} />
+            <group position={[0, 0.058, -0.105]}>
+              {[-0.026, 0, 0.026].map((px, i) => (
+                <mesh key={i} position={[px, Math.abs(px) * 0.18, -Math.abs(px) * 0.25]}>
+                  <sphereGeometry args={[0.0065, 12, 10]} />
+                  <meshStandardMaterial color="#fbf7f0" roughness={0.20} metalness={0.18} />
                 </mesh>
               ))}
             </group>
           )}
 
+          {/* Delicate botanical blossom pearl accents tucked into Look 06 side-swept hair */}
+          {look.reference === '06' && look.body === 'f' && (
+            <group position={[-0.088, 0.068, 0.022]}>
+              {[
+                [0, 0.020, 0.006],
+                [-0.008, -0.012, 0.012],
+                [-0.004, -0.044, 0.018],
+              ].map(([px, py, pz], i) => (
+                <mesh key={i} position={[px, py, pz]}>
+                  <sphereGeometry args={[0.0055, 10, 8]} />
+                  <meshStandardMaterial color={i === 1 ? '#f5ccd4' : '#fdf8f4'} roughness={0.32} />
+                </mesh>
+              ))}
+            </group>
+          )}
+
+          {/* Delicate silver-pearl bridal headband & floor-length cathedral veil on Look 03 */}
           {look.reference === '03' && look.body === 'f' && (
-            <mesh position={[0, 0.145, 0.008]} rotation={[Math.PI / 2 - 0.32, 0, 0]}>
-              <torusGeometry args={[0.084, 0.0055, 8, 28, Math.PI]} />
-              <meshStandardMaterial color="#e9cf86" metalness={0.78} roughness={0.25} />
+            <mesh position={[0, 0.146, 0.012]} rotation={[Math.PI / 2 - 0.30, 0, 0]}>
+              <torusGeometry args={[0.086, 0.0045, 8, 32, Math.PI]} />
+              <meshStandardMaterial color="#f0e4cc" metalness={0.68} roughness={0.24} />
             </mesh>
           )}
 
@@ -1309,8 +1569,8 @@ export function WeddingGarments({
             <mesh geometry={parts.veil}>
               <meshPhysicalMaterial
                 color={look.fabric}
-                roughness={0.88}
-                opacity={0.22}
+                roughness={0.86}
+                opacity={0.24}
                 transparent
                 depthWrite={false}
                 side={THREE.DoubleSide}

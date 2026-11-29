@@ -123,6 +123,62 @@ const cameraActions = [
   { action: 'front', label: 'Về góc trước', icon: Camera },
 ] as const;
 
+function StudioSoftboxEnvironment() {
+  const { gl, scene } = useThree();
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    pmrem.compileEquirectangularShader();
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color('#e6dacd');
+    const domeGeo = new THREE.SphereGeometry(8, 24, 16);
+    const domeMat = new THREE.MeshBasicMaterial({ color: '#e4d7c8', side: THREE.BackSide });
+    envScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+    const panelGeo = new THREE.PlaneGeometry(4.0, 4.0);
+    const overheadMat = new THREE.MeshBasicMaterial({ color: '#f7f1e8', side: THREE.DoubleSide });
+    const overhead = new THREE.Mesh(panelGeo, overheadMat);
+    overhead.position.set(0, 5.2, 1.5);
+    overhead.rotation.x = Math.PI / 2;
+    envScene.add(overhead);
+
+    const keyMat = new THREE.MeshBasicMaterial({ color: '#f5eadc', side: THREE.DoubleSide });
+    const keyPanel = new THREE.Mesh(panelGeo, keyMat);
+    keyPanel.position.set(4.6, 2.2, 3.8);
+    keyPanel.lookAt(0, 1.0, 0);
+    envScene.add(keyPanel);
+
+    const fillMat = new THREE.MeshBasicMaterial({ color: '#dce4f0', side: THREE.DoubleSide });
+    const fillPanel = new THREE.Mesh(panelGeo, fillMat);
+    fillPanel.position.set(-4.8, 1.8, 2.2);
+    fillPanel.lookAt(0, 1.0, 0);
+    envScene.add(fillPanel);
+
+    const rimMat = new THREE.MeshBasicMaterial({ color: '#f2dec6', side: THREE.DoubleSide });
+    const rimPanel = new THREE.Mesh(panelGeo, rimMat);
+    rimPanel.position.set(0, 2.6, -5.0);
+    rimPanel.lookAt(0, 1.1, 0);
+    envScene.add(rimPanel);
+
+    const rt = pmrem.fromScene(envScene, 0.04);
+    const prevEnv = scene.environment;
+    scene.environment = rt.texture;
+
+    return () => {
+      scene.environment = prevEnv;
+      rt.dispose();
+      pmrem.dispose();
+      domeGeo.dispose();
+      domeMat.dispose();
+      panelGeo.dispose();
+      overheadMat.dispose();
+      keyMat.dispose();
+      fillMat.dispose();
+      rimMat.dispose();
+    };
+  }, [gl, scene]);
+  return null;
+}
+
 export default function WeddingCouplePreview({ brideId, groomId, label, reconstructed, brideFaceUrl, groomFaceUrl }: {
   brideId: string;
   groomId: string;
@@ -167,16 +223,17 @@ export default function WeddingCouplePreview({ brideId, groomId, label, reconstr
           <Canvas
             dpr={[1, 1.6]}
             camera={{ position: [0, 1.09, 4.4], fov: 33, near: 0.08, far: 18 }}
-            gl={{ antialias: true, powerPreference: 'default' }}
+            gl={{ antialias: true, powerPreference: 'default', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.88 }}
             fallback={<PreviewUnavailable />}
             style={{ touchAction: 'none' }}
             frameloop={visible ? 'always' : 'demand'}
             onCreated={() => setCanvasStarted(true)}
           >
-            <hemisphereLight args={['#fffaee', '#e8d0bd', 1.96]} />
-            <directionalLight position={[2.4, 4, 4]} color="#fff0e3" intensity={2.1} />
-            <directionalLight position={[-3, 2.4, 1]} color="#e7efff" intensity={1.12} />
-            <directionalLight position={[0, 2.5, -3]} color="#ffe2c4" intensity={1.07} />
+            <StudioSoftboxEnvironment />
+            <hemisphereLight args={['#fffaf2', '#d9c2ab', 0.88]} />
+            <directionalLight position={[2.4, 3.8, 4.2]} color="#fff3e6" intensity={1.38} />
+            <directionalLight position={[-3.2, 2.4, 1.6]} color="#e6eefb" intensity={0.48} />
+            <directionalLight position={[0, 2.6, -3.2]} color="#ffe2c2" intensity={0.62} />
             <Figure key={brideId} id={brideId} walking={walking} x={-spacing} visible={view.focus !== 'groom'} customFaceUrl={brideFaceUrl} onStatus={onBride} />
             <Figure key={groomId} id={groomId} walking={walking} x={spacing} visible={view.focus !== 'bride'} customFaceUrl={groomFaceUrl} onStatus={onGroom} />
             <PreviewControls view={view} reconstructed={reconstructed} />
