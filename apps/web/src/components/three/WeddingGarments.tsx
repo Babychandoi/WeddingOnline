@@ -6,7 +6,7 @@ import type { WeddingWardrobePerson } from '@dco/shared';
 import * as THREE from 'three';
 import { detailNormal } from './pbr';
 
-const WEDDING_GARMENT_VERSION = 'studio-10';
+const WEDDING_GARMENT_VERSION = 'studio-12';
 
 const SKIRT_CUTS = {
   ball: { hem: 0.56, flare: 1.42, train: 0.30 },
@@ -502,8 +502,10 @@ function buildRaglanSleevesGeometry(
         pairs.push([armIdx, aShare], [foreIdx, Math.max(0, 1 - aShare - hShare)], [handIdx, hShare]);
       }
 
-      const capSquash = !flutter ? THREE.MathUtils.lerp(isMale ? 0.46 : femaleAoDai ? 0.60 : 0.52, 1.0, THREE.MathUtils.smoothstep(t, 0.0, 0.26)) : 1.0;
+      const capSquash = !flutter ? THREE.MathUtils.lerp(isMale ? 0.44 : femaleAoDai ? 0.56 : 0.52, 1.0, THREE.MathUtils.smoothstep(t, 0.0, 0.28)) : 1.0;
       const backSquash = femaleAoDai ? THREE.MathUtils.lerp(0.76, 1.0, THREE.MathUtils.smoothstep(t, 0.0, 0.28)) : 1.0;
+      // Gently widen underarm lower flare on Áo Dài sleeves near shoulder root so raglan transitions seamlessly into torso wall
+      const underarmFlare = mode === 'aodai' ? 1 + (isMale ? 0.14 : 0.16) * (1 - THREE.MathUtils.smoothstep(t, 0.0, 0.24)) : 1.0;
 
       for (let c = 0; c <= cols; c++) {
         const u = c / cols;
@@ -513,6 +515,7 @@ function buildRaglanSleevesGeometry(
         const dx = (curN.x * Math.cos(ang) + curB.x * Math.sin(ang)) * rx;
         let dy = (curN.y * Math.cos(ang) + curB.y * Math.sin(ang)) * rx;
         if (dy > 0) dy *= capSquash;
+        else dy *= underarmFlare;
         let dz = (curN.z * Math.cos(ang) + curB.z * Math.sin(ang)) * rx;
         if (dz < 0) dz *= backSquash;
 
@@ -533,6 +536,98 @@ function buildRaglanSleevesGeometry(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  // Raglan shoulder normal-transfer for Áo Dài (female & male): blend upper-sleeve vertex normals smoothly
+  // toward the torso raglan slope so the specular intersection seam disappears in 3/4 & 90° profile views!
+  if (mode === 'aodai') {
+    const norm = geo.getAttribute('normal');
+    const perSide = (rows + 1) * (cols + 1);
+    const tmpN = new THREE.Vector3();
+    const targetN = new THREE.Vector3();
+    for (let s = 0; s < 2; s++) {
+      const dirX = s === 0 ? 1 : -1;
+      for (let r = 0; r <= rows; r++) {
+        const t = r / rows;
+        if (t > 0.34) break;
+        const blend = (1 - THREE.MathUtils.smoothstep(t, 0.02, 0.32)) * (isMale ? 0.72 : 0.80);
+        for (let c = 0; c <= cols; c++) {
+          const vi = s * perSide + r * (cols + 1) + c;
+          tmpN.fromBufferAttribute(norm, vi);
+          targetN.set(dirX * 0.82, 0.42, tmpN.z * 0.48).normalize();
+          tmpN.lerp(targetN, blend).normalize();
+          norm.setXYZ(vi, tmpN.x, tmpN.y, tmpN.z);
+        }
+      }
+    }
+    norm.needsUpdate = true;
+  }
+  return geo;
+}
+
+/** 5 sculpted 3D Vietnamese cloth knot buttons (cúc áo dài nam) tracing the traditional right-chest placket. */
+function buildMaleAoDaiButtonsGeometry(wMap: BoneWeightIndex): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const skinIndices: number[] = [];
+  const skinWeights: number[] = [];
+  let vBase = 0;
+
+  // Traditional diagonal placket path from Mandarin collar base across right chest down side seam: [y, angleRad]
+  const buttonSpecs: Array<[number, number]> = [
+    [1.506, -0.06],
+    [1.462, -0.34],
+    [1.412, -0.62],
+    [1.346, -0.78],
+    [1.276, -0.82],
+  ];
+
+  const latSegs = 6;
+  const lonSegs = 10;
+  for (const [y, ang] of buttonSpecs) {
+    const [zc, rx, rz] = sampleMaleCrossSection(y);
+    const sinA = Math.sin(ang);
+    const cosA = Math.cos(ang);
+    const cx = sinA * rx;
+    const cz = zc + cosA * rz;
+    const nx = sinA / Math.max(0.05, rx);
+    const nz = cosA / Math.max(0.05, rz);
+    const nLen = Math.hypot(nx, nz) || 1;
+    const outX = nx / nLen;
+    const outZ = nz / nLen;
+    const tanX = outZ;
+    const tanZ = -outX;
+
+    const rBtn = 0.0056;
+    const hBtn = 0.0042;
+    for (let r = 0; r <= latSegs; r++) {
+      const phi = (r / latSegs) * (Math.PI * 0.55);
+      const ringR = Math.sin(phi) * rBtn;
+      const outD = Math.cos(phi) * hBtn + 0.0015;
+      for (let c = 0; c <= lonSegs; c++) {
+        const theta = (c / lonSegs) * Math.PI * 2;
+        const lx = Math.cos(theta) * ringR;
+        const ly = Math.sin(theta) * ringR;
+        const px = cx + tanX * lx + outX * outD;
+        const py = y + ly;
+        const pz = cz + tanZ * lx + outZ * outD;
+        positions.push(px, py, pz);
+        pushSkinWeight(skinIndices, skinWeights, wMap, py, px, 'ao_front');
+        if (r < latSegs && c < lonSegs) {
+          const a = vBase + r * (lonSegs + 1) + c;
+          const b = a + lonSegs + 1;
+          indices.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+    }
+    vBase += (latSegs + 1) * (lonSegs + 1);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
   geo.setIndex(indices);
@@ -1399,6 +1494,19 @@ export function WeddingGarments({
       materials.push(sleeveMat);
       addSkinned(buildRaglanSleevesGeometry(look, wMap, inverses, 'aodai'), sleeveMat);
 
+      if (look.body === 'm') {
+        const btnColor = new THREE.Color(look.fabric).lerp(new THREE.Color(look.accent), 0.24);
+        const btnMat = new THREE.MeshPhysicalMaterial({
+          color: btnColor,
+          roughness: 0.42,
+          sheen: 0.48,
+          sheenColor: new THREE.Color(look.accent),
+          envMapIntensity: 0.55,
+        });
+        materials.push(btnMat);
+        addSkinned(buildMaleAoDaiButtonsGeometry(wMap), btnMat, false);
+      }
+
       if (look.body === 'f') {
         const pantsMat = new THREE.MeshPhysicalMaterial({
           color: '#f6f1e8',
@@ -1638,62 +1746,66 @@ export function WeddingGarments({
 
           {/* Level traditional Vietnamese Khăn Xếp wrapped snugly over groom forehead */}
           {hasGroomKhan && (
-            <group position={[0, 0.146, 0.008]} rotation={[-0.06, 0, 0]} scale={[0.98, 1, 1.12]}>
-              <mesh position={[0, 0.026, 0]} castShadow={castShadow}>
-                <cylinderGeometry args={[0.092, 0.095, 0.052, 32]} />
-                <meshPhysicalMaterial color={look.fabric} roughness={0.82} sheen={0.22} />
-              </mesh>
-              <mesh position={[0, 0.052, 0]} scale={[1, 0.28, 1]}>
-                <sphereGeometry args={[0.092, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                <meshPhysicalMaterial color={look.fabric} roughness={0.82} sheen={0.22} />
-              </mesh>
-              {GROOM_KHAN_RINGS.map((radius, i) => (
-                <mesh key={i} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.0085 * i, 0]} castShadow={castShadow}>
-                  <torusGeometry args={[radius, 0.009, 8, 40]} />
-                  <meshPhysicalMaterial color={look.fabric} roughness={0.80} sheen={0.25} />
+              <group
+                position={look.headId === 'male_adult_10' ? [0, 0.152, 0.006] : [0, 0.146, 0.008]}
+                rotation={[-0.06, 0, 0]}
+                scale={look.headId === 'male_adult_10' ? [1.05, 1.08, 1.18] : [0.98, 1, 1.12]}
+              >
+                <mesh position={[0, 0.026, 0]} castShadow={castShadow}>
+                  <cylinderGeometry args={[0.092, 0.095, 0.052, 32]} />
+                  <meshPhysicalMaterial color={look.fabric} roughness={0.82} sheen={0.22} />
                 </mesh>
-              ))}
-            </group>
-          )}
-
-          {/* Delicate botanical blossom pearl accents tucked into Look 06 side-swept hair */}
-          {look.reference === '06' && look.body === 'f' && (
-            <group position={[-0.088, 0.068, 0.022]}>
-              {[
-                [0, 0.020, 0.006],
-                [-0.008, -0.012, 0.012],
-                [-0.004, -0.044, 0.018],
-              ].map(([px, py, pz], i) => (
-                <mesh key={i} position={[px, py, pz]}>
-                  <sphereGeometry args={[0.0055, 10, 8]} />
-                  <meshStandardMaterial color={i === 1 ? '#f5ccd4' : '#fdf8f4'} roughness={0.32} />
+                <mesh position={[0, 0.052, 0]} scale={[1, 0.28, 1]}>
+                  <sphereGeometry args={[0.092, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+                  <meshPhysicalMaterial color={look.fabric} roughness={0.82} sheen={0.22} />
                 </mesh>
-              ))}
+                {GROOM_KHAN_RINGS.map((radius, i) => (
+                  <mesh key={i} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.0085 * i, 0]} castShadow={castShadow}>
+                    <torusGeometry args={[radius, 0.009, 8, 40]} />
+                    <meshPhysicalMaterial color={look.fabric} roughness={0.80} sheen={0.25} />
+                  </mesh>
+                ))}
+              </group>
+          )}
+
+              {/* Delicate botanical blossom pearl accents tucked into Look 06 side-swept hair */}
+              {look.reference === '06' && look.body === 'f' && (
+                <group position={[-0.088, 0.068, 0.022]}>
+                  {[
+                    [0, 0.020, 0.006],
+                    [-0.008, -0.012, 0.012],
+                    [-0.004, -0.044, 0.018],
+                  ].map(([px, py, pz], i) => (
+                    <mesh key={i} position={[px, py, pz]}>
+                      <sphereGeometry args={[0.0055, 10, 8]} />
+                      <meshStandardMaterial color={i === 1 ? '#f5ccd4' : '#fdf8f4'} roughness={0.32} />
+                    </mesh>
+                  ))}
+                </group>
+              )}
+
+              {/* Delicate silver-pearl bridal headband & floor-length cathedral veil on Look 03 */}
+              {look.reference === '03' && look.body === 'f' && (
+                <mesh position={[0, 0.146, 0.012]} rotation={[Math.PI / 2 - 0.30, 0, 0]}>
+                  <torusGeometry args={[0.086, 0.0045, 8, 32, Math.PI]} />
+                  <meshStandardMaterial color="#f0e4cc" metalness={0.68} roughness={0.24} />
+                </mesh>
+              )}
+
+              {parts.veil && (
+                <mesh geometry={parts.veil}>
+                  <meshPhysicalMaterial
+                    color={look.fabric}
+                    roughness={0.86}
+                    opacity={0.24}
+                    transparent
+                    depthWrite={false}
+                    side={THREE.DoubleSide}
+                  />
+                </mesh>
+              )}
             </group>
-          )}
-
-          {/* Delicate silver-pearl bridal headband & floor-length cathedral veil on Look 03 */}
-          {look.reference === '03' && look.body === 'f' && (
-            <mesh position={[0, 0.146, 0.012]} rotation={[Math.PI / 2 - 0.30, 0, 0]}>
-              <torusGeometry args={[0.086, 0.0045, 8, 32, Math.PI]} />
-              <meshStandardMaterial color="#f0e4cc" metalness={0.68} roughness={0.24} />
-            </mesh>
-          )}
-
-          {parts.veil && (
-            <mesh geometry={parts.veil}>
-              <meshPhysicalMaterial
-                color={look.fabric}
-                roughness={0.86}
-                opacity={0.24}
-                transparent
-                depthWrite={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
           )}
         </group>
-      )}
-    </group>
-  );
+      );
 }

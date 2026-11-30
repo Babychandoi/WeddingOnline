@@ -26,11 +26,13 @@ MALE02_MESH_JSON = SCRATCH / 'male02_body_mesh.json'
 
 # Measured directly on 512px upright head textures, normalized to 256px reference:
 ANCHORS_256 = {
+    'female_adult_03': [(110.5, 72.3), (145.4, 72.2), (127.8, 90.1), (127.8, 103.2)],
     'female_adult_11': [(110.5, 72.2), (145.4, 72.2), (127.9, 90.6), (127.8, 103.2)],
     'female_adult_08': [(110.9, 70.1), (144.3, 70.1), (127.7, 90.3), (128.6, 103.3)],
     'female_adult_07': [(109.5, 71.8), (145.5, 71.8), (127.7, 90.2), (128.3, 103.1)],
     'female_adult_05': [(109.1, 71.2), (145.8, 71.2), (127.1, 90.0), (127.6, 102.7)],
     'business_male_02': [(110.0, 72.3), (145.5, 72.3), (128.0, 90.3), (127.8, 103.2)],
+    'male_adult_10': [(110.0, 72.0), (146.0, 72.0), (128.0, 90.1), (128.0, 102.0)],
 }
 
 # Per-look geometry & real studio Rocketbox head+hair / bare-shoulder body pairing:
@@ -75,7 +77,7 @@ BRIDE_SPECS = {
         'normalStrength': 1.25, 'reliefGain': 1.20,
     },
     '07': {
-        'baseId': 'female_party_01', 'headId': 'female_adult_05', 'cut': 'line', 'fabric': '#fcf8ec', 'accent': '#e9dcc3',
+        'baseId': 'female_party_01', 'headId': 'female_adult_03', 'cut': 'line', 'fabric': '#fcf8ec', 'accent': '#e9dcc3',
         'yTop': 1.310, 'yWaist': 1.10, 'yBot': 0.060, 'coreTop': 0.108, 'coreWaist': 0.096, 'coreBot': 0.195,
         'hasSleeve': False, 'rejectSkin': True, 'rejectAllSkin': True,
         'normalStrength': 1.15, 'reliefGain': 0.85,
@@ -109,19 +111,19 @@ GROOM_SPECS = {
         'sleeveX': (0.172, 0.232), 'sleeveY': (0.90, 1.43), 'normalStrength': 1.20, 'reliefGain': 1.05,
     },
     '02': {
-        'baseId': 'business_male_02', 'cut': 'ao-dai', 'fabric': '#7d5238', 'trouser': '#efe6d4', 'shoe': '#3c2317',
+        'baseId': 'business_male_02', 'headId': 'male_adult_10', 'cut': 'ao-dai', 'fabric': '#7d5238', 'trouser': '#efe6d4', 'shoe': '#3c2317',
         'shirt': '#f6f4f0', 'tie': None, 'yTop': 1.512, 'yWaist': 1.05, 'yBot': 0.460,
         'coreTop': 0.146, 'coreWaist': 0.142, 'coreBot': 0.166, 'hasSleeve': True,
         'sleeveX': (0.160, 0.218), 'sleeveY': (0.90, 1.43), 'normalStrength': 1.15, 'reliefGain': 1.00,
     },
     '03': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#141519', 'trouser': '#131418', 'shoe': '#121215', 'shirt': '#f9f7f4', 'tie': None, 'deepBlack': True},
-    '04': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#424934', 'trouser': '#424934', 'shoe': '#211c1a', 'shirt': '#f7f5f0', 'tie': '#dfd0b4', 'waistcoat': '#3b422e'},
+    '04': {'baseId': 'business_male_02', 'headId': 'male_adult_10', 'cut': 'suit', 'fabric': '#424934', 'trouser': '#424934', 'shoe': '#211c1a', 'shirt': '#f7f5f0', 'tie': '#dfd0b4', 'waistcoat': '#3b422e'},
     '05': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#1c2a42', 'trouser': '#1b2840', 'shoe': '#18181b', 'shirt': '#c4d9f0', 'tie': None, 'openCollar': True},
-    '06': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#8a9881', 'trouser': '#8a9881', 'shoe': '#8a522a', 'shirt': '#f7f3ea', 'tie': None, 'openCollar': True},
-    '07': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#cab89d', 'trouser': '#cab89d', 'shoe': '#b6a184', 'shirt': '#faf7f1', 'tie': None, 'openCollar': True},
+    '06': {'baseId': 'business_male_02', 'headId': 'male_adult_10', 'cut': 'suit', 'fabric': '#8a9881', 'trouser': '#8a9881', 'shoe': '#8a522a', 'shirt': '#f7f3ea', 'tie': None, 'openCollar': True},
+    '07': {'baseId': 'business_male_02', 'headId': 'male_adult_10', 'cut': 'suit', 'fabric': '#cab89d', 'trouser': '#cab89d', 'shoe': '#b6a184', 'shirt': '#faf7f1', 'tie': None, 'openCollar': True},
     '08': {'baseId': 'business_male_02', 'cut': 'suit', 'fabric': '#f5f0e5', 'trouser': '#16161b', 'shoe': '#141418', 'shirt': '#fcfaf6', 'tie': None},
     '09': {
-        'baseId': 'business_male_02', 'cut': 'ao-dai', 'fabric': '#1c4a38', 'trouser': '#efe6d4', 'shoe': '#1a191b',
+        'baseId': 'business_male_02', 'headId': 'male_adult_10', 'cut': 'ao-dai', 'fabric': '#1c4a38', 'trouser': '#efe6d4', 'shoe': '#1a191b',
         'shirt': '#f6f4f0', 'tie': None, 'yTop': 1.512, 'yWaist': 1.05, 'yBot': 0.460,
         'coreTop': 0.155, 'coreWaist': 0.150, 'coreBot': 0.172, 'hasSleeve': True,
         'sleeveX': (0.172, 0.232), 'sleeveY': (0.90, 1.43), 'normalStrength': 1.25, 'reliefGain': 1.15,
@@ -480,6 +482,14 @@ def bake_garment_and_sleeve(recon_path: Path, spec: dict, is_bride: bool) -> tup
         b_dev = smoothstep(14.0, 34.0, np.linalg.norm(back_tile[:collar_h] - collar_base[None, None, :], axis=2))
         b_mix = np.clip(np.maximum(c_ramp * 0.88, b_dev * (0.40 + 0.60 * c_ramp)), 0.0, 0.96)
         back_tile[:collar_h] = back_tile[:collar_h] * (1.0 - b_mix[:, :, None]) + pure_collar * b_mix[:, :, None]
+        # Clean pale studio glare strips on outer raglan shoulder margins (y 50..135, outer 12% edges only — keeps center embroidery untouched!)
+        if is_bride:
+            sh_h = 135
+            yy_s, xx_s = np.mgrid[:sh_h, :front_tile.shape[1]].astype(np.float32)
+            side_m = smoothstep(0.37, 0.48, np.abs(xx_s / float(front_tile.shape[1] - 1) - 0.5)) * (1.0 - smoothstep(82.0, 134.0, yy_s))
+            glare = smoothstep(22.0, 52.0, np.linalg.norm(front_tile[:sh_h] - collar_base[None, None, :], axis=2))
+            s_mix = np.clip(side_m * glare * 0.92, 0.0, 0.92)
+            front_tile[:sh_h] = front_tile[:sh_h] * (1.0 - s_mix[:, :, None]) + collar_base[None, None, :] * s_mix[:, :, None]
 
     garment_atlas = np.concatenate([front_tile, back_tile], axis=1)
     garment_img = Image.fromarray(np.uint8(np.clip(garment_atlas, 0.0, 255.0)))
@@ -772,6 +782,39 @@ def build_bride_cloth(spec: dict, skin_target: np.ndarray) -> Image.Image:
     red, green, blue = src[:, :, 0], src[:, :, 1], src[:, :, 2]
     luma = red * 0.213 + green * 0.715 + blue * 0.072
 
+    if base_id == 'female_adult_03':
+        clean = src.copy()
+        # Clean right bare arm skin (xx 0.72..0.90, yy 0.53..0.67 — zero tattoo or purple band)
+        arm_ref = np.median(clean[540:680, 740:920], axis=(0, 1))
+        r_c, g_c, b_c = clean[:, :, 0], clean[:, :, 1], clean[:, :, 2]
+        # 1) Paint ALL purple dress & modeled 3D shoulder-strap UV zones (yy 0.16..0.50 & yy 0.69..0.99 inside xx 0.26..0.74)
+        #    with smooth bare shoulder skin so watertight shoulder geometry looks 100% bare with ZERO purple and ZERO holes!
+        purple_all = (r_c > g_c + 5.0) & (b_c > g_c + 3.0)
+        strap_strips = (yy > 0.16) & (yy < 0.51) & (xx > 0.26) & (xx < 0.74)
+        lower_bodice = (yy > 0.69) & (yy < 0.99) & (xx > 0.27) & (xx < 0.73)
+        wrist_band = (xx < 0.105) & (yy > 0.49) & (yy < 0.72) & ((b_c > g_c - 6.0) | (luma < 140.0))
+        center_strap = (xx > 0.43) & (xx < 0.57) & (yy > 0.52) & (yy < 0.64) & ((b_c > g_c - 8.0) | (luma < 128.0))
+        arm_tattoo = (xx > 0.24) & (xx < 0.34) & (yy > 0.53) & (yy < 0.66) & (luma < 152.0)
+        erase_m = np.clip(gaussian_filter((purple_all | strap_strips | lower_bodice | wrist_band | center_strap | arm_tattoo).astype(np.float32), sigma=3.0) * 2.2, 0.0, 1.0)
+        clean = clean + (arm_ref[None, None, :] - clean) * erase_m[:, :, None]
+        # 2) Softly even out the two vertical strap shadow lines on front/back shoulder zone (xx 0.39..0.44 & 0.56..0.61)
+        strap_shadow = (yy > 0.48) & (yy < 0.73) & (((xx > 0.385) & (xx < 0.445)) | ((xx > 0.555) & (xx < 0.615)))
+        sh_m = gaussian_filter(strap_shadow.astype(np.float32), sigma=4.0)
+        smooth_skin = gaussian_filter(clean, sigma=(10.0, 16.0, 0))
+        clean = clean + (smooth_skin - clean) * (sh_m * 0.75)[:, :, None]
+        # 3) Harmonize ALL bare arms, shoulders, chest, painted strap islands & hands cleanly to exact face skin_target!
+        c_luma = clean[:, :, 0] * 0.213 + clean[:, :, 1] * 0.715 + clean[:, :, 2] * 0.072
+        bare_skin = (
+            (c_luma > 55.0)
+            & ((clean[:, :, 0] - clean[:, :, 2]) > 14.0)
+            & (clean[:, :, 0] > clean[:, :, 1] + 4.0)
+        ).astype(np.float32)
+        bare_skin = gaussian_filter(bare_skin, sigma=2.5)
+        if (bare_skin > 0.55).any():
+            cur_s = np.median(clean[bare_skin > 0.55], axis=0)
+            clean = np.clip(clean + (skin_target - cur_s)[None, None, :] * 0.85 * bare_skin[:, :, None], 0.0, 255.0)
+        return Image.fromarray(np.uint8(np.clip(clean, 0.0, 255.0)))
+
     if base_id == 'female_party_01':
         clean = src.copy()
         # Sample clean bare arm skin from female_party_01 (yy 0.52..0.68, xx 0.10..0.32)
@@ -1015,9 +1058,9 @@ def main():
             if b_sleeve_img is not None:
                 b_sleeve_img.save(LOOKS / f'{num}-bride-sleeve.webp', 'WEBP', quality=90, method=5)
 
-        # Groom face, cloth, and for Ao Dai photo-baked garment, 3D normal map & sleeve
+        # Groom face (baked onto headId!), cloth (baked onto baseId!), and for Ao Dai photo-baked garment, 3D normal map & sleeve
         g_spec = GROOM_SPECS[num]
-        g_face_img, g_skin = build_face_atlas(g_spec['baseId'], photo, lm_pair['groom'])
+        g_face_img, g_skin = build_face_atlas(g_spec.get('headId', g_spec['baseId']), photo, lm_pair['groom'])
         g_face_img.save(LOOKS / f'{num}-groom-face.webp', 'WEBP', quality=90, method=5)
         g_cloth_img = build_groom_cloth(num, g_spec, g_skin, male02_uv_xyz)
         g_cloth_img.save(LOOKS / f'{num}-groom-cloth.webp', 'WEBP', quality=88, method=5)
