@@ -7,8 +7,8 @@ export const weddingPhotoRigUrl = (reference: string, body: 'f' | 'm') =>
   `/assets/wedding-couple/rigged/${reference}-${body === 'f' ? 'bride' : 'groom'}.glb?v=${reference === '01' ? 5 : 3}`;
 
 // Reference-faithful full PBR 3D rigged wedding couple GLBs (Bip01 skeleton, Meshopt + 2K WebP PBR).
-export const WEDDING_HQ_REFERENCES = new Set<string>(['01']);
-export const WEDDING_HQ_VERSION = 'hq-1';
+export const WEDDING_HQ_REFERENCES = new Set<string>(['01', '02', '03', '04', '05', '06', '07', '08']);
+export const WEDDING_HQ_VERSION = 'hq-2';
 
 export function hasWeddingHqModel(reference: string): boolean {
   return WEDDING_HQ_REFERENCES.has(reference);
