@@ -1,10 +1,22 @@
 import { weddingWardrobePerson } from '@dco/shared';
 
-// Disabled by default: single-photo reconstructed GLBs fuse hands/legs and smear profile/back heads.
+// Disabled by default: legacy single-photo reconstructed GLBs fuse hands/legs and smear profile/back heads.
 export const weddingPhotoRigEnabled = process.env.NEXT_PUBLIC_WEDDING_PHOTO_RIG === '1';
 
 export const weddingPhotoRigUrl = (reference: string, body: 'f' | 'm') =>
   `/assets/wedding-couple/rigged/${reference}-${body === 'f' ? 'bride' : 'groom'}.glb?v=${reference === '01' ? 5 : 3}`;
+
+// Reference-faithful full PBR 3D rigged wedding couple GLBs (Bip01 skeleton, Meshopt + 2K WebP PBR).
+export const WEDDING_HQ_REFERENCES = new Set<string>(['01']);
+export const WEDDING_HQ_VERSION = 'hq-1';
+
+export function hasWeddingHqModel(reference: string): boolean {
+  return WEDDING_HQ_REFERENCES.has(reference);
+}
+
+export function weddingHqModelUrl(reference: string, body: 'f' | 'm'): string {
+  return `/assets/wedding-couple/hq/${reference}-${body === 'f' ? 'bride' : 'groom'}.glb?v=${WEDDING_HQ_VERSION}`;
+}
 
 export function weddingPhotoWalkPace(personId?: string) {
   const person = weddingWardrobePerson(personId);
